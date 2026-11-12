@@ -13,11 +13,11 @@ Ben-Gurion University of the Negev, Computer Science project.
 
 ## Getting started
 
-TODO: install and run instructions.
+TODO
 
 ## Data
 
-TODO: source and privacy rules. Never commit real hospital data.
+TODO
 
 ## Authors
 
