@@ -1,25 +1,32 @@
-"""Rule-based latent-risk simulator of violent incidents (v0).
+"""Rule-based latent-risk simulator of violent incidents (v1).
 
-Port of the learning-book simulator, moved from 8-hour shifts to HOURLY
-resolution so the output can be aggregated to any unit / bin later.
+Resolution: HOURLY, so the output can be aggregated to any unit / bin later.
 
 For every ward and hour:
-    log_rate = log(base_rate_per_hour)
+    log_rate = log(base_rate_per_shift / 8)
              + b_crowd * crowding + b_night * is_night
              + b_short * shortage + b_holiday * is_holiday
+             + b_combo * [crowding > combo_crowd_thr AND shortage > combo_short_thr]
+             + trend_per_year * years_since_start
+             + regime_shift * [time >= regime_date]
     rate     = exp(log_rate) + contagion
-    count    ~ Poisson(rate); each incident gets a uniform time inside the hour.
+    true incidents ~ Poisson(rate)
+    RECORDED incidents ~ Binomial(true, report_prob (night: report_prob_night))
 
-Contagion is Hawkes-style: each incident adds a bump to future rates that
-decays geometrically. It is parametrised in expert-friendly terms:
+Contagion is Hawkes-style and driven by TRUE incidents (unrecorded ones
+still raise tension). It is parametrised in expert-friendly terms:
     branching   = expected number of extra incidents one incident triggers
     half_life_h = hours until that extra risk halves
 
-EVERY DEFAULT BELOW IS A PLACEHOLDER (invented for teaching), not a fact
-about real hospitals. They will be replaced by the assumptions register.
+Any parameter can be overridden per ward with `ward_overrides`,
+e.g. {"ER": {"b_crowd": 0.8}}.
+
+All values come from configs/assumptions.yaml. The defaults below exist
+only so the code runs without a config; they are PLACEHOLDERS.
 """
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field, asdict
 
 import numpy as np
@@ -27,30 +34,60 @@ import pandas as pd
 
 from hif.schema import Dataset
 
+PER_WARD = ("b_crowd", "b_night", "b_short", "b_holiday", "b_combo",
+            "combo_crowd_thr", "combo_short_thr", "branching", "half_life_h",
+            "trend_per_year", "regime_shift", "report_prob", "report_prob_night")
+
 
 @dataclass
 class SimConfig:
-    # base incidents per 8-hour shift, per ward
+    # --- base rates ---
     base_rate_per_shift: dict[str, float] = field(default_factory=lambda: {
         "ER": 0.10, "Psych": 0.14, "Internal": 0.03, "Surgery": 0.015})
     n_days: int = 730
     start: str = "2024-01-01"
-    b_crowd: float = 0.5        # log-risk per 1 SD of crowding
-    b_night: float = 0.4        # hours 00-08
-    b_short: float = 1.2        # per unit of shortage (shortage is 0..0.5)
+    # --- log-risk effects ---
+    b_crowd: float = 0.5
+    b_night: float = 0.4
+    b_short: float = 1.2
     b_holiday: float = 0.3
-    branching: float = 0.375    # extra incidents per incident; must be < 1
+    # --- interaction: crowded AND understaffed (off by default) ---
+    b_combo: float = 0.0
+    combo_crowd_thr: float = 0.75
+    combo_short_thr: float = 0.15
+    # --- contagion ---
+    branching: float = 0.375
     half_life_h: float = 11.0
-    crowd_persistence_h: float = 0.972   # AR(1) per hour (~0.8 per shift)
-    crowd_evening_peak: float = 0.6      # added 16:00-24:00
-    weekend_days: tuple[int, ...] = (4, 5)  # Fri, Sat (Israel)
+    # --- non-stationarity (off by default) ---
+    trend_per_year: float = 0.0
+    regime_date: str | None = None
+    regime_shift: float = 0.0
+    # --- recording (perfect by default) ---
+    report_prob: float = 1.0
+    report_prob_night: float | None = None     # None -> same as report_prob
+    # --- covariate generation ---
+    crowd_persistence_h: float = 0.972
+    crowd_evening_peak: float = 0.6
+    weekend_days: tuple[int, ...] = (4, 5)     # Fri, Sat (Israel)
     holidays_per_30_days: float = 1.0
+    # --- per-ward overrides of any PER_WARD parameter ---
+    ward_overrides: dict[str, dict] = field(default_factory=dict)
 
     def __post_init__(self):
-        if not 0 <= self.branching < 1:
-            raise ValueError(f"branching must be in [0, 1), got {self.branching}")
-        if self.half_life_h <= 0:
-            raise ValueError("half_life_h must be positive")
+        self.weekend_days = tuple(self.weekend_days)
+        _check(self)
+        for ward, ov in self.ward_overrides.items():
+            if ward not in self.base_rate_per_shift:
+                raise ValueError(f"ward_overrides: unknown ward {ward!r}")
+            bad = set(ov) - set(PER_WARD)
+            if bad:
+                raise ValueError(f"ward_overrides[{ward}]: not overridable: {sorted(bad)}")
+            _check(self.for_ward(ward))
+
+    def for_ward(self, ward: str) -> "SimConfig":
+        """Effective config for one ward (overrides applied, no overrides left)."""
+        ov = self.ward_overrides.get(ward, {})
+        return dataclasses.replace(self, ward_overrides={}, **ov) if ov else self
 
     @property
     def decay_per_hour(self) -> float:
@@ -66,10 +103,21 @@ class SimConfig:
         return asdict(self)
 
 
+def _check(c: SimConfig) -> None:
+    if not 0 <= c.branching < 1:
+        raise ValueError(f"branching must be in [0, 1), got {c.branching}")
+    if c.half_life_h <= 0:
+        raise ValueError("half_life_h must be positive")
+    for name in ("report_prob", "report_prob_night"):
+        v = getattr(c, name)
+        if v is not None and not 0 < v <= 1:
+            raise ValueError(f"{name} must be in (0, 1], got {v}")
+
+
 @dataclass
 class SimResult:
     dataset: Dataset
-    truth: pd.DataFrame      # (time, ward, true_rate) hourly. NEVER a feature.
+    truth: pd.DataFrame      # hourly (time, ward, true_rate, true_count). NEVER a feature.
     config: SimConfig
 
 
@@ -84,29 +132,34 @@ def simulate(config: SimConfig | None = None, seed: int = 0) -> SimResult:
     night = (hour < 8).astype(float)
     evening = (hour >= 16).astype(float)
     weekend = np.isin(t.dayofweek, cfg.weekend_days).astype(float)
+    years = np.arange(n) / (24 * 365.25)
+    after_regime = (t >= pd.Timestamp(cfg.regime_date)).astype(float) if cfg.regime_date else np.zeros(n)
 
     n_hol = int(round(cfg.n_days * cfg.holidays_per_30_days / 30))
     hol_idx = rng.choice(cfg.n_days, size=n_hol, replace=False)
     holidays = {(start + pd.Timedelta(days=int(i))).date() for i in hol_idx}
     holiday = np.isin(np.arange(n) // 24, hol_idx).astype(float)
 
-    d, alpha = cfg.decay_per_hour, cfg.alpha_per_hour
     events, context, truth = [], [], []
     for ward, base_shift in cfg.base_rate_per_shift.items():
-        # crowding: sticky AR(1) noise + evening peak, standardised
-        # noise scaled so the AR(1) has stationary variance 1
-        eps = rng.normal(0, np.sqrt(1 - cfg.crowd_persistence_h ** 2), n)
+        c = cfg.for_ward(ward)
+
+        # crowding: sticky AR(1) with stationary variance 1, + evening peak, standardised
+        eps = rng.normal(0, np.sqrt(1 - c.crowd_persistence_h ** 2), n)
         crowd = np.zeros(n)
         for i in range(1, n):
-            crowd[i] = cfg.crowd_persistence_h * crowd[i - 1] + eps[i]
-        crowd += cfg.crowd_evening_peak * evening
+            crowd[i] = c.crowd_persistence_h * crowd[i - 1] + eps[i]
+        crowd += c.crowd_evening_peak * evening
         crowd = (crowd - crowd.mean()) / crowd.std()
 
         shortage = np.clip(0.15 * night + 0.15 * weekend + rng.normal(0, 0.05, n), 0, 0.5)
+        combo = ((crowd > c.combo_crowd_thr) & (shortage > c.combo_short_thr)).astype(float)
 
-        lam0 = np.exp(np.log(base_shift / 8) + cfg.b_crowd * crowd + cfg.b_night * night
-                      + cfg.b_short * shortage + cfg.b_holiday * holiday)
+        lam0 = np.exp(np.log(base_shift / 8) + c.b_crowd * crowd + c.b_night * night
+                      + c.b_short * shortage + c.b_holiday * holiday + c.b_combo * combo
+                      + c.trend_per_year * years + c.regime_shift * after_regime)
 
+        d, alpha = c.decay_per_hour, c.alpha_per_hour
         y = np.zeros(n, dtype=int)
         lam = np.zeros(n)
         e = 0.0
@@ -115,12 +168,17 @@ def simulate(config: SimConfig | None = None, seed: int = 0) -> SimResult:
             y[i] = rng.poisson(lam[i])
             e = d * (e + y[i])
 
-        idx = np.repeat(np.arange(n), y)
+        p_night = c.report_prob if c.report_prob_night is None else c.report_prob_night
+        p_rep = np.where(night == 1, p_night, c.report_prob)
+        recorded = rng.binomial(y, p_rep)
+
+        idx = np.repeat(np.arange(n), recorded)
         ev_time = t[idx] + pd.to_timedelta(rng.random(len(idx)) * 3600, unit="s")
         events.append(pd.DataFrame({"time": ev_time, "ward": ward}))
         context.append(pd.DataFrame({"time": t, "ward": ward,
                                      "crowding": crowd.round(3), "shortage": shortage.round(3)}))
-        truth.append(pd.DataFrame({"time": t, "ward": ward, "true_rate": lam}))
+        truth.append(pd.DataFrame({"time": t, "ward": ward, "true_rate": lam,
+                                   "true_count": y, "recorded": recorded}))
 
     ev = pd.concat(events, ignore_index=True).sort_values(["time", "ward"]).reset_index(drop=True)
     ds = Dataset(

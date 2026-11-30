@@ -1,0 +1,127 @@
+# Assumptions register + simulated worlds.
+#
+# `register` is the contract between experts, simulator and report.
+# Every simulator parameter appears here exactly once with:
+#   value  : what the base world uses
+#   range  : plausible range (used for sensitivity analysis)
+#   source : who/what it came from + date. "placeholder" = invented, must be replaced
+#   check  : how to test it once real data exists
+#
+# `worlds` are named overrides on top of the register values. Each world is a
+# different hypothesis about how the hospital works. A conclusion about models
+# only counts if it holds across worlds.
+
+register:
+  - id: A1
+    param: base_rate_per_shift
+    value: {ER: 0.10, Psych: 0.14, Internal: 0.03, Surgery: 0.015}
+    range: "x0.5 to x2 per ward"
+    assumption: Recorded violent incidents per 8h shift, per ward
+    source: placeholder (learning book)
+    check: profile() mean_per_shift per ward
+
+  - id: A2
+    param: b_crowd
+    value: 0.5
+    range: [0.2, 1.0]
+    assumption: +1 SD crowding multiplies risk by exp(b)
+    source: placeholder
+    check: needs occupancy / waiting-room data per shift
+
+  - id: A3
+    param: b_night
+    value: 0.4
+    range: [0.2, 0.6]
+    assumption: Night shift (00-08) is riskier
+    source: placeholder (learning book)
+    check: profile() shift0_vs_shift1
+
+  - id: A4
+    param: b_short
+    value: 1.2
+    range: [0.5, 2.0]
+    assumption: Understaffing raises risk (shortage 0..0.5)
+    source: placeholder (learning book)
+    check: needs staffing data per shift
+
+  - id: A5
+    param: b_holiday
+    value: 0.3
+    range: [0.0, 0.6]
+    assumption: Holidays are riskier
+    source: placeholder
+    check: rate on holiday vs non-holiday days
+
+  - id: A6
+    param: [b_combo, combo_crowd_thr, combo_short_thr]
+    value: [0.0, 0.75, 0.15]
+    range: "b_combo 0 to 2"
+    assumption: Crowded AND understaffed is worse than the sum of the two
+    source: placeholder (expert story "ER overflowing and one guard on nights")
+    check: rate in crowded-and-short shifts vs main-effects prediction
+
+  - id: A7
+    param: [branching, half_life_h]
+    value: [0.375, 11.0]
+    range: "branching 0 to 0.7, half_life 4 to 48 h"
+    assumption: One incident raises near-term risk (contagion)
+    source: placeholder (learning book)
+    check: profile() acf_lag1_shift, dispersion_day
+
+  - id: A8
+    param: [trend_per_year, regime_date, regime_shift]
+    value: [0.0, null, 0.0]
+    range: "trend -0.2 to 0.2 / year; regime shift -0.7 to 0.3"
+    assumption: Risk is stationary (no trend, no policy change)
+    source: placeholder
+    check: yearly rates; ask hospital about policy / staffing changes and dates
+
+  - id: A9
+    param: [report_prob, report_prob_night]
+    value: [1.0, null]
+    range: "0.5 to 1.0"
+    assumption: Every incident is recorded
+    source: placeholder
+    check: ask who records incidents and when; compare to security logs if any
+
+  - id: A10
+    param: [crowd_persistence_h, crowd_evening_peak]
+    value: [0.972, 0.6]
+    range: ""
+    assumption: Crowding is sticky (~0.8 per shift) and peaks in the evening
+    source: placeholder
+    check: needs occupancy data
+
+  - id: A11
+    param: [weekend_days, holidays_per_30_days]
+    value: [[4, 5], 1.0]
+    range: ""
+    assumption: Weekend is Fri-Sat; ~1 holiday day per month
+    source: Israeli calendar (holidays are random placeholders, not real dates)
+    check: replace with the real holiday calendar
+
+worlds:
+  base: {}
+
+  no_contagion:
+    branching: 0.0
+
+  interaction:              # signal mostly in a non-additive combination
+    b_crowd: 0.2
+    b_short: 0.5
+    b_combo: 1.5
+
+  drift:                    # rising risk, then a policy change (e.g. extra guard)
+    trend_per_year: 0.2
+    regime_date: "2026-07-01"
+    regime_shift: -0.5
+
+  underreport:              # 80% recorded, only 50% at night
+    report_prob: 0.8
+    report_prob_night: 0.5
+
+  ward_specific:            # different mechanisms in different wards
+    ward_overrides:
+      ER: {b_crowd: 1.0}
+      Psych: {branching: 0.6, half_life_h: 24.0}
+      Internal: {b_night: 0.8, b_crowd: 0.2}

@@ -1,0 +1,30 @@
+# Findings log
+
+Every result here is on SIMULATED data with placeholder assumptions. It says
+something about the pipeline and the methods, nothing yet about hospitals.
+
+## 2026-11-30 - Phase 1/2: baseline ladder across 6 worlds
+
+Setup: ward-day rows, predict "any incident today" at midnight, 4 years,
+5 seeds x 4 rolling-origin folds (last 2 years). `scripts/run_worlds.py`.
+
+1. **Ranking is identical in all 6 worlds:** logistic > GBM > persistence / ward rate > constant.
+   GBM - logistic = -0.010 to -0.018 PR-AUC, inside the spread (std ~0.015). Call it a tie.
+2. **Ward base rate alone gives PR-AUC ~0.47** (base world); prevalence ~0.29.
+   Report within-ward lift (~1.6-1.8 for logistic), not overall PR-AUC.
+3. **Planting an interaction (crowded AND understaffed) did not make GBM win.**
+   Diagnostic (`interaction` world, 3 seeds): the interaction acts per hour; daily
+   features hold yesterday's daily mean of crowding / shortage, which washes it out.
+   Even giving the model the CURRENT bin's mean context (leaky, diagnostic only):
+   daily bins GBM - logistic = -0.004 +- 0.018; 8h bins +0.013 +- 0.014.
+   Lesson: whether non-linear models pay off depends on the bin and on
+   within-bin features (e.g. hours crowded-and-short), not only on the model.
+4. **Under-reporting can hide a real effect.** With 50% night recording vs 80% day,
+   recorded night/day ratio is 0.93 although true night risk is exp(0.4) = 1.5x higher.
+   Ask the hospital how and when incidents are recorded before trusting a night effect.
+5. **Shuffled split optimism was small here (<= 0.017),** even in the drift world:
+   lag/rolling features track level changes. Not evidence that shuffling is safe on real data.
+6. **Contagion is what makes "yesterday" useful:** without it, persistence ~= ward rate
+   (0.389 vs 0.394) and within-ward lift of persistence drops to 1.05.
+
+Open: calibration after the drift-world policy change (PR-AUC only measures ranking).

@@ -23,7 +23,9 @@ real-data loader (later) +
 
 ```
 src/hif/schema.py          data contract + validation
-src/hif/sim/hospital.py    rule-based latent-risk simulator (hourly, Hawkes-style contagion)
+configs/assumptions.yaml   assumptions register + named simulated worlds
+src/hif/sim/hospital.py    rule-based latent-risk simulator (hourly, contagion, interaction, drift, under-reporting)
+src/hif/sim/config.py      load register / worlds into SimConfig
 src/hif/data/aggregate.py  event log -> (ward, bin) count table, any bin / shift origin
 src/hif/eval/profile.py    fingerprint of a dataset; compare synthetic vs real
 src/hif/features.py        supervised table; row t = prediction at the START of bin t
@@ -34,6 +36,9 @@ src/hif/models/baselines.py constant, persistence, ward rate, logistic, gradient
 tests/                     pytest suite (incl. a leakage test)
 scripts/smoke.py           end-to-end run of the data side
 scripts/run_baselines.py   phase-1 experiment: the baseline ladder
+scripts/run_worlds.py      phase-2 experiment: ladder across all worlds
+scripts/render_register.py docs/assumptions.md for expert interviews
+docs/findings.md           log of results and lessons
 ```
 
 ## Getting started
