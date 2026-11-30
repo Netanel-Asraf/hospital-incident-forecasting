@@ -1,23 +1,56 @@
-# hospital-incident-ai
+# hospital-incident-forecasting
 
-AI model that forecasts rare hospital safety incidents from time-series data.
+Forecasting violent incidents in hospitals from time-series data.
 Ben-Gurion University of the Negev, Computer Science project.
 
-## Approach
+## Core idea: a data contract
 
-1. Frame the prediction task.
-2. Build simple baselines first.
-3. Evaluate honestly with time-aware splits and rare-event metrics.
-4. Try modern time-series models against the baselines.
-5. Use synthetic data for development.
+Real data is not available yet. Everything is built against a fixed schema
+(`src/hif/schema.py`), so the synthetic generator today and the hospital
+loader later are interchangeable:
+
+```
+generator (synthetic)   -+
+                         +-> Dataset (events + context) -> aggregate(unit, bin) -> features -> models -> eval
+real-data loader (later) +
+```
+
+- `events`: one row per incident (`time`, `ward`, optional extras).
+- `context`: covariates known at that time, per (`ward`, `time`), numeric.
+- Simulator-only ground truth (`true_rate`) is returned separately and is never a feature.
+
+## Layout
+
+```
+src/hif/schema.py          data contract + validation
+src/hif/sim/hospital.py    rule-based latent-risk simulator (hourly, Hawkes-style contagion)
+src/hif/data/aggregate.py  event log -> (ward, bin) count table, any bin / shift origin
+src/hif/eval/profile.py    fingerprint of a dataset; compare synthetic vs real
+tests/                     pytest suite
+scripts/smoke.py           end-to-end run
+```
 
 ## Getting started
 
-TODO
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+pytest
+python scripts/smoke.py
+```
 
-## Data
+## Plan
 
-TODO
+| Phase | When | Output |
+|---|---|---|
+| 0. Skeleton | Dec 2026, week 1 | schema, simulator v0, aggregation, profile, tests |
+| 1. Evaluation harness + baselines | Dec 2026 | rolling-origin split, PR-AUC, alert-budget table, per-ward breakdown; constant / yesterday / ward rate / LR / GBM |
+| 2. Generator v1 | Jan 2027 | config from the assumptions register, several "worlds", recover-planted-truth tests |
+| 3. Model ladder | Feb-Mar 2027 | MiniRocket, LSTM/TCN, optionally PatchTST / Chronos, same harness, 5+ seeds |
+| Parallel: real data | ~end Feb 2027 | loader to schema, profile vs synthetic, calibrate generator, sim-to-real test |
+| 4. Report | after phase 3 | the ladder: what each step of complexity bought |
+
+All simulator parameters are placeholders until replaced by expert input or real data.
 
 ## Authors
 
