@@ -28,3 +28,37 @@ Setup: ward-day rows, predict "any incident today" at midnight, 4 years,
    (0.389 vs 0.394) and within-ward lift of persistence drops to 1.05.
 
 Open: calibration after the drift-world policy change (PR-AUC only measures ranking).
+
+## 2026-11-30 - Phase 3: sequence models across 6 worlds
+
+Setup: as above plus MiniRocket (aeon, 2000 kernels, C chosen on the last 15% of
+the training period) and an LSTM (32 units, early stopping on the last 15% of the
+training period), both reading the last 28 days of incidents, crowding and
+shortage. 3 seeds x 4 folds per world. Full tables: `docs/results/report.md`.
+
+7. **LSTM ties logistic regression in every world** (paired PR-AUC gap -0.013 to
+   +0.001, always inside the spread). It ranks 1st only in `interaction`, by +0.001.
+8. **MiniRocket is below logistic everywhere** (-0.036 to -0.055 PR-AUC, larger than
+   the spread in 4 of 6 worlds) and has the lowest within-ward lift of the learned
+   models (~1.3 vs ~1.65). Random convolution features on sparse integer counts
+   carry less than simple sums and lags.
+9. **The ladder's story:** ward rate -> +0.10 PR-AUC for logistic on lags and
+   lagged context -> nothing more from GBM, LSTM or MiniRocket. On this kind of
+   data the signal is in a few coarse summaries. A sequence model has to be
+   justified by real data showing structure the summaries miss.
+
+## 2026-11-30 - Real-data path rehearsed on a fake export
+
+`scripts/make_fake_real_data.py` makes a messy export from a HIDDEN world
+(base rates x1.4, b_night 0.6, branching 0.55, half-life 20h).
+
+10. **The loader caught every planted problem** (bad date, unmapped ward,
+    non-violent row, duplicates) and reported it. It also dropped 2 genuine
+    same-minute incidents as duplicates: ask the hospital for an incident id.
+11. **Calibration:** rates and the night effect are matched directly. Contagion
+    is NOT identifiable from the first 5 profile stats: weak-and-fast contagion
+    fit as well as the truth. Adding lag-3 autocorrelation and "share of incidents
+    within 24h of the previous one" fixed it: the grid search now picks the grid
+    point nearest the hidden values (0.6 / 16h vs 0.55 / 20h).
+12. **Base rate and contagion trade off:** only the observed mean is pinned down,
+    so a calibrated "base rate" is not a fact about the hospital on its own.

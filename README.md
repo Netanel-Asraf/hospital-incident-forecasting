@@ -21,7 +21,7 @@ python scripts/smoke.py                     # simulate -> aggregate -> profile
 python scripts/run_baselines.py             # baseline ladder, one world
 python scripts/run_worlds.py                # baseline ladder, all worlds (~1 min)
 python scripts/run_worlds.py --full --seeds 3   # + MiniRocket, LSTM (slow)
-python scripts/make_report.py               # tables + figures -> outputs/report/
+python scripts/make_report.py               # tables + figures -> docs/results/
 python scripts/render_register.py           # docs/assumptions.md for expert interviews
 
 # real-data path, rehearsed on a fake export
