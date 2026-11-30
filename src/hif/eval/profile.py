@@ -36,6 +36,7 @@ def profile(ds: Dataset, shift_origin: str = "00:00") -> pd.DataFrame:
             s = shifts[shifts.ward == ward]
             dly = days[days.ward == ward].incidents
         x = s.incidents.to_numpy(float)
+        ev = ds.events if ward == "ALL" else ds.events[ds.events.ward == ward]
         by_shift = s.groupby("shift").incidents.mean()
         rows[ward] = {
             "mean_per_shift": x.mean(),
@@ -43,9 +44,19 @@ def profile(ds: Dataset, shift_origin: str = "00:00") -> pd.DataFrame:
             "dispersion_day": dly.var() / dly.mean() if dly.mean() > 0 else np.nan,
             "acf_lag1_shift": np.corrcoef(x[:-1], x[1:])[0, 1] if x.std() > 0 else np.nan,
             "shift0_vs_shift1": by_shift.get(0, np.nan) / by_shift.get(1, np.nan),
+            "acf_lag3_shift": np.corrcoef(x[:-3], x[3:])[0, 1] if x.std() > 0 else np.nan,
+            "repeat_24h": _repeat_share(ev, "24h"),
             "n_events": int(x.sum()),
         }
     return pd.DataFrame(rows).T
+
+
+def _repeat_share(ev: pd.DataFrame, within: str) -> float:
+    """Share of incidents preceded by another incident in the same ward within `within`."""
+    if len(ev) < 2:
+        return np.nan
+    gaps = ev.sort_values("time").groupby("ward").time.diff()
+    return float((gaps <= pd.Timedelta(within)).mean())
 
 
 def profile_spread(make_ds: Callable[[int], Dataset], seeds=range(5)) -> pd.DataFrame:

@@ -29,6 +29,7 @@ class TaskSpec:
     n_lags: int = 7
     windows: tuple[int, ...] = (7, 28)
     context_window: int = 3    # bins averaged for lagged context
+    seq_len: int = 0           # >0: add raw windows (seq__<channel>__<k>) for sequence models
 
     @property
     def purge(self) -> int:
@@ -51,7 +52,7 @@ def make_table(ds: Dataset, task: TaskSpec | None = None,
     for ward, w in agg.groupby("ward", sort=False):
         w = w.sort_values("time").reset_index(drop=True)
         inc = w["incidents"]
-        f = pd.DataFrame({"ward": ward, "time": w["time"]})
+        f = {"ward": ward, "time": w["time"]}
         for k in range(1, task.n_lags + 1):
             f[f"inc_lag{k}"] = inc.shift(k)
         for win in task.windows:
@@ -61,10 +62,15 @@ def make_table(ds: Dataset, task: TaskSpec | None = None,
             f[f"{c}_lag1"] = w[c].shift(1)
             f[f"{c}_mean{task.context_window}"] = w[c].shift(1).rolling(task.context_window).mean()
 
+        for k in range(1, task.seq_len + 1):
+            f[f"seq__incidents__{k}"] = inc.shift(k)
+            for c in ctx_cols:
+                f[f"seq__{c}__{k}"] = w[c].shift(k)
+
         fut = sum(inc.shift(-(task.gap + j)) for j in range(task.horizon))
         f["target_count"] = fut
         f["holiday"] = w["holiday"]
-        out.append(f)
+        out.append(pd.DataFrame(f))
 
     data = pd.concat(out, ignore_index=True)
 
@@ -72,12 +78,14 @@ def make_table(ds: Dataset, task: TaskSpec | None = None,
     tot = agg.groupby("time").incidents.sum().shift(1).rename("hosp_inc_lag1")
     data = data.merge(tot, left_on="time", right_index=True, how="left")
 
-    data["dow"] = data.time.dt.dayofweek
     step = freq_to_timedelta(task.freq)
-    data["bin_of_day"] = ((data.time - data.time.dt.normalize()) // step).astype(int)
-    data["ward_code"] = pd.Categorical(data.ward, categories=ds.wards).codes
+    data = data.assign(
+        dow=data.time.dt.dayofweek,
+        bin_of_day=((data.time - data.time.dt.normalize()) // step).astype(int),
+        ward_code=pd.Categorical(data.ward, categories=ds.wards).codes,
+    )
 
-    data = data.dropna(subset=feature_columns(data)).reset_index(drop=True)
+    data = data.dropna(subset=feature_columns(data) + seq_columns(data)).reset_index(drop=True)
     if drop_unlabeled:
         data = data.dropna(subset=["target_count"]).reset_index(drop=True)
     data["target"] = (data.target_count > 0).astype(int).where(data.target_count.notna())
@@ -86,7 +94,23 @@ def make_table(ds: Dataset, task: TaskSpec | None = None,
 
 def feature_columns(data: pd.DataFrame) -> list[str]:
     exclude = {"ward", "time", "target", "target_count"}
-    return [c for c in data.columns if c not in exclude]
+    return [c for c in data.columns if c not in exclude and not c.startswith("seq__")]
+
+
+def seq_columns(data: pd.DataFrame) -> list[str]:
+    return [c for c in data.columns if c.startswith("seq__")]
+
+
+def sequence_array(data: pd.DataFrame) -> tuple[np.ndarray, list[str]]:
+    """(n_rows, n_channels, seq_len) array, time running oldest -> newest."""
+    cols = seq_columns(data)
+    if not cols:
+        raise ValueError("table has no sequence columns; build it with TaskSpec(seq_len=...)")
+    channels = list(dict.fromkeys(c.split("__")[1] for c in cols))
+    L = max(int(c.split("__")[2]) for c in cols)
+    X = np.stack([data[[f"seq__{ch}__{k}" for k in range(L, 0, -1)]].to_numpy(float)
+                  for ch in channels], axis=1)
+    return X, channels
 
 
 def _bins_since_last(x: np.ndarray, cap: int = 60) -> np.ndarray:

@@ -109,3 +109,9 @@ class GradientBoosting(Model):
 
 def ladder(seed: int = 0) -> list[Model]:
     return [Constant(), Persistence(), WardRate(), Logistic(), GradientBoosting(seed=seed)]
+
+
+def full_ladder(seed: int = 0) -> list[Model]:
+    """Baselines + sequence models. Needs a table built with TaskSpec(seq_len>0)."""
+    from hif.models.sequence import LSTMModel, MiniRocketModel
+    return ladder(seed) + [MiniRocketModel(seed=seed), LSTMModel(seed=seed)]

@@ -14,11 +14,12 @@ dependencies = [
     "scikit-learn>=1.4",
     "matplotlib>=3.8",
     "pyyaml>=6",
+    "tabulate>=0.9",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
-# later phases: statsmodels (ARIMA), sktime/aeon (MiniRocket), torch (LSTM)
+seq = ["torch>=2.2", "aeon>=1.0"]   # MiniRocket + LSTM (phase 3)
 
 [tool.setuptools.packages.find]
 where = ["src"]

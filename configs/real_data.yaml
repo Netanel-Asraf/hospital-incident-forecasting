@@ -1,0 +1,50 @@
+# Fill this in when the hospital data arrives, then run:
+#     python scripts/check_real_data.py configs/real_data.yaml
+#
+# Paths are relative to this file. Keep the raw files OUT of git
+# (data/real/ is in .gitignore). Real patient data must never be committed.
+
+events:
+  path: ../data/real/incidents.csv      # CSV or Excel export, one row per incident
+  time_column: "תאריך_ושעה"             # the hospital's column names (examples)
+  ward_column: "מחלקה"
+  time_format: null                      # e.g. "%d/%m/%Y %H:%M"; null = let pandas guess
+  dayfirst: true                         # Israeli dates are day/month/year
+  # id_column: "מספר_אירוע"              # strongly preferred: dedupe by incident id
+  # keep only violent incidents if the export mixes types:
+  # type_column: "סוג_אירוע"
+  # keep_types: ["אלימות פיזית", "אלימות מילולית"]
+  # extra_columns:                       # optional columns to carry along (ours: theirs)
+  #   severity: "חומרה"
+
+ward_map:                                # hospital ward name -> our ward name
+  "מיון": ER
+  "פסיכיאטריה": Psych
+  "פנימית א": Internal
+  "פנימית ב": Internal
+  "כירורגיה": Surgery
+
+wards: [ER, Psych, Internal, Surgery]    # null = every mapped ward found in the data
+start: null                              # null = first event's day
+end: null                                # null = day after the last event (exclusive)
+
+# Optional: per-(ward, time) covariates KNOWN AT THAT TIME (occupancy, staff on shift...)
+# context:
+#   path: ../data/real/occupancy.csv
+#   time_column: "time"
+#   ward_column: "ward"
+#   columns:                             # ours: theirs
+#     crowding: "occupancy_pct"
+#     shortage: "missing_staff"
+
+# Optional: the real Israeli holiday calendar, one date per row
+# holidays:
+#   path: ../data/real/holidays.csv
+#   date_column: date
+
+# Decision point (agreed with the supervisor in advance):
+# switch the main experiments to real data only if ALL of these hold.
+decision:
+  min_days: 365
+  min_events_per_ward: 30
+  required_context: []                   # e.g. [crowding] if the generator depends on it

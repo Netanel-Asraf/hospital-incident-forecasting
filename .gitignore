@@ -6,3 +6,5 @@ outputs/
 data/raw/
 data/real/
 *.csv
+*.log
+data/fake_real/

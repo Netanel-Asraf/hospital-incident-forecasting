@@ -1,0 +1,40 @@
+# Same format as real_data.yaml, pointing at the FAKE export from
+# scripts/make_fake_real_data.py. Used for rehearsal and tests.
+events:
+  path: ../data/fake_real/incidents.csv
+  time_column: "תאריך_ושעה"
+  ward_column: "מחלקה"
+  time_format: "%d/%m/%Y %H:%M"
+  dayfirst: true
+  type_column: "סוג_אירוע"
+  keep_types: ["אלימות פיזית"]
+  extra_columns:
+    severity: "חומרה"
+
+ward_map:
+  "מיון": ER
+  "פסיכיאטריה": Psych
+  "פנימית א": Internal
+  "כירורגיה": Surgery
+
+wards: [ER, Psych, Internal, Surgery]
+start: "2023-01-01"
+end: "2026-01-01"
+
+context:
+  path: ../data/fake_real/occupancy.csv
+  time_column: time
+  ward_column: ward
+  dayfirst: false
+  columns:
+    crowding: occupancy_z
+    shortage: missing_staff
+
+holidays:
+  path: ../data/fake_real/holidays.csv
+  date_column: date
+
+decision:
+  min_days: 365
+  min_events_per_ward: 30
+  required_context: [crowding, shortage]
