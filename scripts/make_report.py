@@ -1,7 +1,7 @@
 """Phase 4: turn experiment outputs into report tables and figures.
 
     python scripts/run_worlds.py --full --seeds 3     # -> outputs/worlds/
-    python scripts/make_report.py                     # -> outputs/report/
+    python scripts/make_report.py                     # -> docs/results/
 
 Reads outputs/worlds/{results,profiles,shuffle}.csv and, if present,
 outputs/real/ (from check_real_data.py). Writes report.md + PNG figures.
@@ -20,7 +20,7 @@ from hif.eval.harness import paired_diff
 ap = argparse.ArgumentParser()
 ap.add_argument("--worlds", default="outputs/worlds")
 ap.add_argument("--real", default="outputs/real")
-ap.add_argument("--out", default="outputs/report")
+ap.add_argument("--out", default="docs/results")
 a = ap.parse_args()
 src, out = Path(a.worlds), Path(a.out)
 out.mkdir(parents=True, exist_ok=True)
@@ -56,8 +56,7 @@ def small_multiples(metric, xlabel, ref=None, fname=None):
         ax.tick_params(axis="y", length=0)
     for ax in axes.flat[len(worlds):]:
         ax.axis("off")
-    for ax in axes[-1]:
-        ax.set_xlabel(xlabel)
+    fig.supxlabel(xlabel, color=MUTED, fontsize=9)
     fig.tight_layout()
     fig.savefig(out / fname, dpi=160)
     plt.close(fig)
