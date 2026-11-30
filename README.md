@@ -26,8 +26,14 @@ src/hif/schema.py          data contract + validation
 src/hif/sim/hospital.py    rule-based latent-risk simulator (hourly, Hawkes-style contagion)
 src/hif/data/aggregate.py  event log -> (ward, bin) count table, any bin / shift origin
 src/hif/eval/profile.py    fingerprint of a dataset; compare synthetic vs real
-tests/                     pytest suite
-scripts/smoke.py           end-to-end run
+src/hif/features.py        supervised table; row t = prediction at the START of bin t
+src/hif/eval/splits.py     rolling-origin (walk-forward) splits with purging
+src/hif/eval/metrics.py    PR-AUC, alert-budget table, calibration, within-ward lift
+src/hif/eval/harness.py    same table / splits / metrics for every model, over seeds
+src/hif/models/baselines.py constant, persistence, ward rate, logistic, gradient boosting
+tests/                     pytest suite (incl. a leakage test)
+scripts/smoke.py           end-to-end run of the data side
+scripts/run_baselines.py   phase-1 experiment: the baseline ladder
 ```
 
 ## Getting started
@@ -37,6 +43,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pytest
 python scripts/smoke.py
+python scripts/run_baselines.py
 ```
 
 ## Plan
