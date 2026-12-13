@@ -11,7 +11,6 @@ calibration has something to find:
 import dataclasses
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from hif.sim.config import world_config
@@ -26,13 +25,12 @@ def make(out_dir: Path, n_days: int = 1095, seed: int = 42) -> Path:
     cfg = dataclasses.replace(cfg, base_rate_per_shift={w: r * 1.4 for w, r in cfg.base_rate_per_shift.items()})
     res = simulate(cfg, seed=seed)
     ev = res.dataset.events
-    rng = np.random.default_rng(seed)
 
     df = pd.DataFrame({
         "תאריך_ושעה": ev.time.dt.strftime("%d/%m/%Y %H:%M"),
         "מחלקה": ev.ward.map(NAMES),
         "סוג_אירוע": "אלימות פיזית",
-        "חומרה": rng.integers(1, 4, len(ev)),
+        "חומרה": ev.severity.to_numpy(),
     })
     noise = pd.DataFrame({                       # rows the loader must clean
         "תאריך_ושעה": ["31/02/2024 10:00", "05/05/2024 12:00", "06/05/2024 09:30"],

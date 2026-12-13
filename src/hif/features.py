@@ -42,7 +42,8 @@ class TaskSpec:
         return self.gap + self.horizon - 1
 
 
-CALENDAR = ["dow", "month", "heb_month", "heb_day", "holiday", "bin_of_day"]
+CALENDAR = ["dow", "month", "heb_month", "heb_day", "holiday", "holiday_eve",
+            "hol_jewish", "hol_israeli", "hol_muslim", "bin_of_day"]
 
 
 def make_table(ds: Dataset, task: TaskSpec | None = None,
@@ -74,7 +75,8 @@ def make_table(ds: Dataset, task: TaskSpec | None = None,
 
         fut = sum(inc.shift(-(task.gap + j)) for j in range(task.horizon))
         f["target_count"] = fut
-        f["holiday"] = w["holiday"]
+        for c in ("holiday", "holiday_eve", "hol_jewish", "hol_israeli", "hol_muslim"):
+            f[c] = w[c]
         out.append(pd.DataFrame(f))
 
     data = pd.concat(out, ignore_index=True)

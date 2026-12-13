@@ -5,8 +5,11 @@ time series every model and baseline works on.
 """
 from __future__ import annotations
 
+import datetime as dt
+
 import pandas as pd
 
+from hif.calendars import GROUPS, holiday_table
 from hif.schema import Dataset
 
 
@@ -30,7 +33,12 @@ def aggregate(ds: Dataset, freq: str = "8h", origin: str = "00:00",
     """One row per (ward, bin) over the whole period, empty bins included.
 
     Columns: ward, time (bin start), incidents, <context columns aggregated>,
-             holiday (1 if the bin starts on a holiday date).
+             holiday (1 if the bin starts on a holiday date),
+             holiday_eve (1 if the NEXT date is a holiday: Hebrew / Hijri
+                 days begin at sunset, so the evening before already counts),
+             hol_<group> (holiday flag split by calendar group; a holiday
+                 date that is in no computed group, e.g. from a hospital
+                 file, only sets `holiday`).
     Only complete bins inside [start, end) are kept.
     """
     step = freq_to_timedelta(freq)
@@ -52,5 +60,11 @@ def aggregate(ds: Dataset, freq: str = "8h", origin: str = "00:00",
         out = out.join(agg.reindex(grid))
 
     out = out.reset_index()
-    out["holiday"] = out["time"].dt.date.isin(ds.holidays).astype(int)
+    day = out["time"].dt.date
+    out["holiday"] = day.isin(ds.holidays).astype(int)
+    out["holiday_eve"] = (day + dt.timedelta(days=1)).isin(ds.holidays).astype(int)
+    groups = holiday_table(ds.start, ds.end + pd.Timedelta(days=1))
+    for g in GROUPS:
+        dates = set(groups.date[groups.group == g]) & set(ds.holidays)
+        out[f"hol_{g}"] = day.isin(dates).astype(int)
     return out.sort_values(["ward", "time"]).reset_index(drop=True)

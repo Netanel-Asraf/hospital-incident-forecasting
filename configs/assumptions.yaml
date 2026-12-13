@@ -45,12 +45,12 @@ register:
     check: needs staffing data per shift
 
   - id: A5
-    param: b_holiday
-    value: 0.3
-    range: [0.0, 0.6]
-    assumption: Holidays are riskier
-    source: placeholder
-    check: rate on holiday vs non-holiday days
+    param: [b_holiday, holiday_start_hour]
+    value: [{jewish: 0.3, israeli: 0.3, muslim: 0.3}, 18]
+    range: "b_holiday 0.0 to 0.6 per group; start hour 16 to 20 (Israeli sunset 16:40 winter to 19:50 summer)"
+    assumption: Holidays are riskier, each calendar group with its own effect (equal until experts say otherwise); a holiday starts at sunset the evening before and ends at sunset
+    source: placeholder (effects); Hebrew / Hijri day starts at sunset (start hour)
+    check: rate per group on holiday vs non-holiday days; hourly rate on holiday eves after 18:00 vs before
 
   - id: A6
     param: [b_combo, combo_crowd_thr, combo_short_thr]
@@ -77,12 +77,12 @@ register:
     check: yearly rates; ask hospital about policy / staffing changes and dates
 
   - id: A9
-    param: [report_prob, report_prob_night]
-    value: [1.0, null]
+    param: [report_prob, report_prob_night, report_prob_severe]
+    value: [1.0, null, null]
     range: "0.5 to 1.0"
-    assumption: Every incident is recorded
+    assumption: Every incident is recorded (report_prob_severe applies to severity >= 2; null = same as minor)
     source: placeholder
-    check: ask who records incidents and when; compare to security logs if any
+    check: ask who records incidents and when; compare to security logs if any; share of severity 1 among recorded incidents, day vs night
 
   - id: A10
     param: [crowd_persistence_h, crowd_evening_peak]
@@ -92,6 +92,20 @@ register:
     source: placeholder
     check: needs occupancy data
 
+  - id: A12
+    param: [short_base_per_ward, short_night, short_weekend, short_crowd]
+    value: [{ER: 0.05, Psych: 0.03, Internal: 0.02, Surgery: 0.0}, 0.15, 0.15, 0.05]
+    range: "base 0 to 0.15 per ward; night / weekend 0.05 to 0.25; crowd 0 to 0.1 per SD"
+    assumption: Staff shortage (0..0.5, share of positions unfilled) is higher at night, on weekends, in busy wards, and when the ward is crowded (staff pulled to other tasks)
+    source: placeholder
+    check: needs staffing data per shift; correlation of shortage with occupancy
+  - id: A13
+    param: [severity_probs, b_sev_contagion]
+    value: [[0.6, 0.3, 0.1], 1.0]
+    range: "P(injury) 0.05 to 0.2; escalation 0 to 2"
+    assumption: "Severity 1 = verbal / threat, 2 = physical, 3 = injury. Incidents during an escalation (high contagion) tend to be more severe"
+    source: placeholder
+    check: severity column of the export; severity of incidents within 24 h of a previous one vs isolated ones
   - id: A11
     param: [weekend_days, holiday_groups]
     value: [[4, 5], [jewish, israeli, muslim]]
@@ -119,6 +133,9 @@ worlds:
   underreport:              # 80% recorded, only 50% at night
     report_prob: 0.8
     report_prob_night: 0.5
+
+  holidays_differ:          # holiday groups with different effects
+    b_holiday: {jewish: 0.5, israeli: 0.0, muslim: 0.6}
 
   ward_specific:            # different mechanisms in different wards
     ward_overrides:
