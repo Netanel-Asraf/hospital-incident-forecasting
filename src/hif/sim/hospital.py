@@ -18,6 +18,10 @@ still raise tension). It is parametrised in expert-friendly terms:
     branching   = expected number of extra incidents one incident triggers
     half_life_h = hours until that extra risk halves
 
+Holidays are the REAL Israeli calendar (hif.calendars): Jewish holidays and
+Israeli national days from the Hebrew calendar, Muslim holidays from the Hijri
+calendar. `holiday_groups` picks which of them raise risk.
+
 Any parameter can be overridden per ward with `ward_overrides`,
 e.g. {"ER": {"b_crowd": 0.8}}.
 
@@ -32,6 +36,7 @@ from dataclasses import dataclass, field, asdict
 import numpy as np
 import pandas as pd
 
+from hif.calendars import GROUPS, holiday_dates
 from hif.schema import Dataset
 
 PER_WARD = ("b_crowd", "b_night", "b_short", "b_holiday", "b_combo",
@@ -69,12 +74,16 @@ class SimConfig:
     crowd_persistence_h: float = 0.972
     crowd_evening_peak: float = 0.6
     weekend_days: tuple[int, ...] = (4, 5)     # Fri, Sat (Israel)
-    holidays_per_30_days: float = 1.0
+    holiday_groups: tuple[str, ...] = GROUPS   # real calendar: jewish, israeli, muslim
     # --- per-ward overrides of any PER_WARD parameter ---
     ward_overrides: dict[str, dict] = field(default_factory=dict)
 
     def __post_init__(self):
         self.weekend_days = tuple(self.weekend_days)
+        self.holiday_groups = tuple(self.holiday_groups)
+        bad = set(self.holiday_groups) - set(GROUPS)
+        if bad:
+            raise ValueError(f"holiday_groups: unknown {sorted(bad)}; have {GROUPS}")
         _check(self)
         for ward, ov in self.ward_overrides.items():
             if ward not in self.base_rate_per_shift:
@@ -135,10 +144,8 @@ def simulate(config: SimConfig | None = None, seed: int = 0) -> SimResult:
     years = np.arange(n) / (24 * 365.25)
     after_regime = (t >= pd.Timestamp(cfg.regime_date)).astype(float) if cfg.regime_date else np.zeros(n)
 
-    n_hol = int(round(cfg.n_days * cfg.holidays_per_30_days / 30))
-    hol_idx = rng.choice(cfg.n_days, size=n_hol, replace=False)
-    holidays = {(start + pd.Timedelta(days=int(i))).date() for i in hol_idx}
-    holiday = np.isin(np.arange(n) // 24, hol_idx).astype(float)
+    holidays = holiday_dates(start, start + pd.Timedelta(days=cfg.n_days), cfg.holiday_groups)
+    holiday = pd.Index(t.date).isin(list(holidays)).astype(float)
 
     events, context, truth = [], [], []
     for ward, base_shift in cfg.base_rate_per_shift.items():

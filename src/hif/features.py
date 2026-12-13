@@ -8,6 +8,10 @@ Timing convention (the most important thing in this file):
       gap=0, horizon=1 with daily bins = "at midnight, predict today".
     Context covariates of bin t itself (e.g. today's crowding) are NOT
     known at the start of t, so they only enter lagged.
+
+Calendar features of bin t come from two calendars: Gregorian (dow, month)
+and Hebrew (heb_month, heb_day), because Jewish holidays and the seasons
+around them (High Holidays, Pesach) follow the Hebrew calendar.
 """
 from __future__ import annotations
 
@@ -16,6 +20,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from hif.calendars import hebrew_date_fields
 from hif.data.aggregate import aggregate, freq_to_timedelta
 from hif.schema import Dataset
 
@@ -37,7 +42,7 @@ class TaskSpec:
         return self.gap + self.horizon - 1
 
 
-CALENDAR = ["dow", "holiday", "bin_of_day"]
+CALENDAR = ["dow", "month", "heb_month", "heb_day", "holiday", "bin_of_day"]
 
 
 def make_table(ds: Dataset, task: TaskSpec | None = None,
@@ -81,9 +86,13 @@ def make_table(ds: Dataset, task: TaskSpec | None = None,
     step = freq_to_timedelta(task.freq)
     data = data.assign(
         dow=data.time.dt.dayofweek,
+        month=data.time.dt.month,
         bin_of_day=((data.time - data.time.dt.normalize()) // step).astype(int),
         ward_code=pd.Categorical(data.ward, categories=ds.wards).codes,
     )
+    heb = hebrew_date_fields(data.time)
+    data["heb_month"] = heb["heb_month"].to_numpy()
+    data["heb_day"] = heb["heb_day"].to_numpy()
 
     data = data.dropna(subset=feature_columns(data) + seq_columns(data)).reset_index(drop=True)
     if drop_unlabeled:

@@ -13,7 +13,12 @@ Every run overwrites, in docs/results/:
     timeline.png   the chart
     weights.md     logistic-regression weights before training, after the first
                    training (fold 0) and after the last (fold 3)
-    events.csv     the simulated incidents of the first 4 years (or fewer)
+    events.csv     the simulated incidents of the first 4 years (or fewer), one row each:
+                   reported      False = happened but never reported (hidden from the model)
+                   true_rate     simulator's expected incidents per hour, that ward and hour
+                   predicted_risk, alert, day_outcome
+                                 the model's risk for that ward-day, whether it alerted, and
+                                 hit / miss / false_alarm / quiet (empty before the test period)
 and appends one line to docs/results/run_history.md.
 """
 import argparse
@@ -53,7 +58,8 @@ out.mkdir(parents=True, exist_ok=True)
 
 # ---- predict ---------------------------------------------------------------------
 task = TaskSpec()
-ds = simulate(world_config(a.world, n_days=a.days), seed=a.seed).dataset
+sim = simulate(world_config(a.world, n_days=a.days), seed=a.seed)
+ds = sim.dataset
 table = make_table(ds, task)
 model = next(m for m in ladder(a.seed) if m.name == a.model)
 N_FOLDS = 4
@@ -160,10 +166,31 @@ w = w.reindex(["(intercept)"] + list(w0.drop("(intercept)").abs().sort_values(as
     + w.round(3).to_markdown() + "\n", encoding="utf-8")
 
 # ---- events: the incident list, first 4 years at most -------------------------------
-ev = ds.events.sort_values("time")
+# recorded incidents, plus the ones that happened but were never reported (from the
+# simulator's hidden truth; a random minute in their hour, own rng so the sim is unchanged)
+truth = sim.truth
+missed = truth[truth.true_count > truth.recorded]
+missed = missed.loc[missed.index.repeat(missed.true_count - missed.recorded)]
+rng_ev = np.random.default_rng(a.seed + 1)
+ev = pd.concat([
+    ds.events.assign(reported=True),
+    pd.DataFrame({"time": missed.time.to_numpy() + pd.to_timedelta(rng_ev.random(len(missed)) * 3600, unit="s"),
+                  "ward": missed.ward.to_numpy(), "reported": False}),
+], ignore_index=True).sort_values(["time", "ward"]).reset_index(drop=True)
 ev = ev[ev.time < ev.time.min().normalize() + pd.DateOffset(years=4)]
-pd.DataFrame({"time": ev.time.dt.strftime("%Y-%m-%d %H:%M"), "ward": ev.ward.values}).to_csv(
-    out / "events.csv", index=False)
+
+# true_rate: the simulator's expected incidents per hour, for that ward and hour
+ev["hour"] = ev.time.dt.floor("h")
+ev = ev.merge(truth[["time", "ward", "true_rate"]].rename(columns={"time": "hour"}),
+              on=["hour", "ward"], how="left")
+# the model's prediction for that ward-day (test period only; empty before it)
+ev["day"] = ev.time.dt.floor("D")
+ev = ev.merge(d[["time", "ward", "p", "alert", "outcome"]].rename(columns={"time": "day"}),
+              on=["day", "ward"], how="left")
+pd.DataFrame({"time": ev.time.dt.strftime("%Y-%m-%d %H:%M"), "ward": ev.ward.values,
+              "reported": ev.reported.values, "true_rate": ev.true_rate.round(4).values,
+              "predicted_risk": ev.p.round(4).values, "alert": ev.alert.values,
+              "day_outcome": ev.outcome.values}).to_csv(out / "events.csv", index=False)
 
 print(f"wrote {out / 'timeline.png'}, {out / 'weights.md'}, {out / 'events.csv'} ({len(ev)} events)")
 print(f"added to {hist}:\n{line}", end="")

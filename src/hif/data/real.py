@@ -11,7 +11,8 @@ What it handles:
   - time zones       : tz-aware times are converted to local Asia/Jerusalem and made naive
   - duplicates       : exact duplicate rows are dropped and reported
   - context          : optional second file with per-(ward, time) numeric covariates
-  - holidays         : optional file with one date per row
+  - holidays         : optional file with one date per row; if none is given, the
+                       computed Israeli calendar (hif.calendars) is used
 
 Everything it does is written to a LoadReport, so data-cleaning decisions
 are visible and can be reported.
@@ -24,6 +25,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
+from hif.calendars import holiday_dates
 from hif.schema import Dataset
 
 LOCAL_TZ = "Asia/Jerusalem"
@@ -148,7 +150,9 @@ def load_real(cfg: dict | str | Path, base_dir: str | Path | None = None) -> tup
         holidays = set(hd.dt.date)
         rep.add(f"holidays: {len(holidays)} dates")
     else:
-        rep.add("holidays: none given (holiday feature will be all zeros)")
+        holidays = holiday_dates(start, end)
+        rep.add(f"holidays: no file given; using the computed Israeli calendar "
+                f"(Jewish, national, Muslim): {len(holidays)} dates")
 
     ds = Dataset(ev.sort_values(["time", "ward"]).reset_index(drop=True), ctx.reset_index(drop=True),
                  list(wards), start, end, holidays).validate()

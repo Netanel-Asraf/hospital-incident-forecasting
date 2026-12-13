@@ -37,7 +37,8 @@ end: null                                # null = day after the last event (excl
 #     crowding: "occupancy_pct"
 #     shortage: "missing_staff"
 
-# Optional: the real Israeli holiday calendar, one date per row
+# Optional: a holiday file, one date per row. If omitted, the computed Israeli
+# calendar (Jewish + national + Muslim holidays, hif.calendars) is used.
 # holidays:
 #   path: ../data/real/holidays.csv
 #   date_column: date

@@ -28,3 +28,18 @@ One line per run, newest last. Simulated data.
 - 2026-12-13 17:46 | timeline | base, seed 0, 8y data, logistic, alert top 30% | PR-AUC 0.597 | 1017 hits, 711 misses (recall 59%), 716 false alarms (precision 59%)
 - 2026-12-13 17:47 | timeline | base, seed 0, 12y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.597 | 508 hits, 377 misses (recall 57%), 366 false alarms (precision 58%)
 - 2026-12-13 17:50 | timeline | base, seed 0, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.550 | 451 hits, 369 misses (recall 55%), 408 false alarms (precision 53%)
+- 2026-12-13 18:01 | timeline | base, seed 0, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.550 | 451 hits, 369 misses (recall 55%), 408 false alarms (precision 53%)
+- 2026-12-13 18:02 | timeline | base, seed 0, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.550 | 451 hits, 369 misses (recall 55%), 408 false alarms (precision 53%)
+- 2026-12-13 18:13 | GENERATOR CHANGE (hospital.py, not a run) | holidays_per_30_days (~12 random days/yr) -> holiday_groups: real Israeli calendar, Jewish + national (Hebrew cal.) + Muslim (Hijri), ~22 days/yr, same dates every seed; features add heb_month, heb_day, month | applies to runs from 18:15 on; seeds draw different numbers, so not comparable 1:1 with earlier lines
+- 2026-12-13 18:15 | timeline | base, seed 0, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.587 | 474 hits, 366 misses (recall 56%), 385 false alarms (precision 55%)
+- 2026-12-13 18:15 | run_baselines | base, 5 seeds x 4 folds, 4y, daily, real IL holidays + Hebrew-calendar features | logistic best PR-AUC 0.583 +- 0.036, gbm 0.567, persistence 0.519
+- 2026-12-13 18:17 | timeline | base, seed 0, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.584 | 482 hits, 378 misses (recall 56%), 392 false alarms (precision 55%)
+- 2026-12-13 18:17 | timeline | base, seed 1, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.583 | 485 hits, 392 misses (recall 55%), 389 false alarms (precision 55%)
+- 2026-12-13 18:17 | timeline | base, seed 2, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.558 | 470 hits, 368 misses (recall 56%), 404 false alarms (precision 54%)
+- 2026-12-13 18:17 | timeline | base, seed 3, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.615 | 535 hits, 393 misses (recall 58%), 339 false alarms (precision 61%)
+- 2026-12-13 18:17 | timeline | base, seed 4, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.561 | 471 hits, 363 misses (recall 56%), 403 false alarms (precision 54%)
+- 2026-12-13 18:17 | timeline | base, seed 5, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.592 | 501 hits, 373 misses (recall 57%), 373 false alarms (precision 57%)
+- 2026-12-13 18:17 | timeline | base, seed 6, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.584 | 499 hits, 381 misses (recall 57%), 375 false alarms (precision 57%)
+- 2026-12-13 18:17 | timeline | base, seed 7, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.575 | 481 hits, 387 misses (recall 55%), 393 false alarms (precision 55%)
+- 2026-12-13 18:17 | timeline | base, seed 8, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.578 | 501 hits, 381 misses (recall 57%), 373 false alarms (precision 57%)
+- 2026-12-13 18:17 | timeline | base, seed 9, 4y data (test 2.0y), logistic, alert top 30% | PR-AUC 0.586 | 492 hits, 410 misses (recall 55%), 382 false alarms (precision 56%)

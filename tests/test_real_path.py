@@ -83,7 +83,9 @@ def test_calibration_moves_toward_hidden_world(fake):
     # The OBSERVED rate is matched. The base rate itself is not identifiable from the
     # mean alone (high base + weak contagion == low base + strong contagion).
     real_mean = profile(ds)["mean_per_shift"]
-    sim_mean = profile(simulate(best, seed=5).dataset)["mean_per_shift"]
+    # averaged over seeds: one 2-year run of a small ward with strong contagion
+    # varies by +-40% on its own
+    sim_mean = sum(profile(simulate(best, seed=s).dataset)["mean_per_shift"] for s in range(5, 11)) / 6
     for w in ds.wards:
         assert sim_mean[w] == pytest.approx(real_mean[w], rel=0.2)
     assert "base_rate_per_shift" in config_to_world(best, world_config("base"))
