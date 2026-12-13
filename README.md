@@ -22,6 +22,8 @@ python scripts/run_baselines.py             # baseline ladder, one world
 python scripts/run_worlds.py                # baseline ladder, all worlds (~1 min)
 python scripts/run_worlds.py --full --seeds 3   # + MiniRocket, LSTM (slow)
 python scripts/make_report.py               # tables + figures -> docs/results/
+python scripts/run_timeline.py              # risk timeline with hits/misses -> docs/results/timeline.png
+                                            # + weights.md, events.csv, one line in run_history.md
 python scripts/render_register.py           # docs/assumptions.md for expert interviews
 
 # real-data path, rehearsed on a fake export
