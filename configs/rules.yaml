@@ -1,0 +1,297 @@
+# Violence rules for the record-level generator (generator v2).
+#
+# Source: meeting with Eran Treister, 2026-12-14, and the file
+# "Data for simulation to predict violent incidents in hospitals".
+# The shape and the direction of each rule come from that meeting.
+# Every number (points, weights, distributions) is a placeholder until the
+# experts or the real data say otherwise.
+#
+# How a rule is read
+# ------------------
+#   variable : what the rule looks at
+#   level    : which record the variable lives on
+#              patient | escort | staff | department | calendar | external
+#   actor    : whose behaviour the rule describes (patient, escort or either)
+#   shape    : linear | U | inverse_U | categorical | binary (documentation;
+#              the points decide the actual curve)
+#   points   : piecewise-linear curve [[x, effect], ...] with effect in [0, 1].
+#              Between points the effect is interpolated; outside it is clamped.
+#              1 = where this variable pushes violence up the most.
+#   levels   : for categorical rules, {category: effect in [0, 1]}
+#   applies_from : below this x the rule contributes nothing (e.g. age < 16)
+#   strength : weak | medium | strong, or a number. It scales the effect into
+#              log-odds of violence: contribution = weight(strength) * effect.
+#
+# The generator adds the contributions of all rules that apply at a given hour
+# to a baseline log-odds and draws whether violence happens.
+
+strength_weights:        # log-odds added at effect = 1
+  weak: 0.2
+  medium: 0.5
+  strong: 1.0
+
+shifts:                  # staff records are written every 8 hours
+  starts_at: [7, 15, 23]
+
+outcome:
+  variable: violence
+  severity:
+    levels: [1, 2, 3]    # 1 verbal / threat, 2 physical, 3 injury
+    probs: [0.6, 0.3, 0.1]
+  location:              # where in the ward it happened (placeholder list)
+    levels: [waiting_room, triage, treatment_room, corridor, nurses_station]
+    probs: [0.35, 0.15, 0.25, 0.15, 0.10]
+
+records:                 # what the generator writes, per the meeting
+  patient_admission: [time, ward, patient_id, age, male, escort_age, escort_male,
+                      psych_hospitalizations, past_violence, diagnosis_severity, vas_pain]
+  patient_discharge: [time, ward, patient_id, consultations, satisfaction]
+  shift_staffing:    [time, ward, shift, n_doctors, n_nurses, n_guards]
+  staff_shift_event: [time, ward, staff_id, event, role, seniority_years, male]   # event = start | end
+  ward_hour:         [time, ward, crowding, wait_time_min, staff_patient_ratio]
+  violence:          [time, ward, location, severity, patient_id, staff_id]
+
+generation:              # how the inputs themselves are drawn (placeholders)
+  crowding_daily_cycle: "sine over the day: low at night, peak in the late afternoon / evening"
+  wait_time: "follows crowding, same daily sine"
+  patient_age: "16-90, more weight on 20-60"
+  escort_age: "16-80; some patients have no escort"
+  vas_pain: "integer 0-10"
+  consultations: "count 0-6 per stay"
+  satisfaction: "1-5 survey near discharge; ward average over the last 30 days"
+  diagnosis_severity: "score 1-5 at admission"
+
+rules:
+  # ---- system / department -------------------------------------------------
+  - id: R1
+    variable: crowding
+    level: department
+    actor: either
+    shape: linear
+    points: [[0.0, 0.0], [1.0, 1.0]]      # patients present / capacity
+    strength: medium
+    note: More crowding, more violence
+
+  - id: R2
+    variable: wait_time_min
+    level: department
+    actor: either
+    shape: linear
+    points: [[0, 0.0], [240, 1.0]]
+    strength: medium
+    note: Longer wait until the patient sees a doctor, more violence
+
+  - id: R3
+    variable: n_guards
+    level: department
+    actor: either
+    shape: inverse_U
+    points: [[0, 0.0], [2, 1.0], [5, 0.0]]
+    strength: medium
+    note: Few guards low risk, a medium number highest, many guards deter
+
+  - id: R4
+    variable: staff_patient_ratio
+    level: department
+    actor: either
+    shape: linear
+    points: [[0.1, 1.0], [0.5, 0.0]]
+    strength: medium
+    note: Fewer staff per patient, more violence
+
+  - id: R5
+    variable: ward_satisfaction
+    level: department
+    actor: either
+    shape: linear
+    points: [[1, 1.0], [5, 0.0]]
+    strength: medium
+    note: Average satisfaction survey in the ward; higher satisfaction, less violence
+
+  # ---- patient -------------------------------------------------------------
+  - id: R6
+    variable: consultations
+    level: patient
+    actor: either
+    shape: U
+    points: [[0, 1.0], [2, 0.0], [5, 0.5]]
+    strength: medium
+    note: No specialist consultation is worst, a few is best, many is in between
+
+  - id: R7
+    variable: age
+    level: patient
+    actor: patient
+    shape: linear
+    applies_from: 16
+    points: [[16, 1.0], [80, 0.0]]
+    strength: weak
+    note: Younger patients (16 and up) are a little more violent; under 16 age is ignored
+
+  - id: R8
+    variable: male
+    level: patient
+    actor: patient
+    shape: binary
+    points: [[0, 0.0], [1, 1.0]]
+    strength: weak
+    note: Male patients are a little more violent
+
+  - id: R9
+    variable: hours_since_admission
+    level: patient
+    actor: either
+    shape: linear
+    points: [[0, 1.0], [72, 0.0]]
+    strength: medium
+    note: The longer the stay, the lower the risk (patient knows the staff)
+
+  - id: R10
+    variable: vas_pain
+    level: patient
+    actor: either
+    shape: U
+    points: [[0, 1.0], [5, 0.0], [10, 1.0]]
+    strength: medium
+    note: No pain, less patience (patient); severe pain, the escort may become violent; medium pain lowest
+
+  - id: R11
+    variable: psych_hospitalizations
+    level: patient
+    actor: patient
+    shape: linear
+    points: [[0, 0.0], [3, 1.0]]
+    strength: medium
+    note: Past psychiatric hospitalizations raise risk
+
+  - id: R12
+    variable: past_violence
+    level: patient
+    actor: patient
+    shape: binary
+    points: [[0, 0.0], [1, 1.0]]
+    strength: medium
+    note: Past violence raises risk
+
+  - id: R13
+    variable: diagnosis_severity
+    level: patient
+    actor: either
+    shape: linear
+    points: [[1, 0.0], [5, 1.0]]
+    strength: medium
+    note: Complexity score of the patient's condition; more severe, more violence
+
+  # ---- escort --------------------------------------------------------------
+  - id: R14
+    variable: escort_age
+    level: escort
+    actor: escort
+    shape: linear
+    applies_from: 16
+    points: [[16, 1.0], [80, 0.0]]
+    strength: strong
+    note: Younger escorts (16 and up) are much more violent
+
+  - id: R15
+    variable: escort_male
+    level: escort
+    actor: escort
+    shape: binary
+    points: [[0, 0.0], [1, 1.0]]
+    strength: strong
+    note: Male escorts are more violent (strength unclear, see Q1)
+
+  # ---- staff ---------------------------------------------------------------
+  - id: R16
+    variable: seniority_years
+    level: staff
+    actor: either
+    shape: linear
+    points: [[0, 1.0], [20, 0.0]]
+    strength: medium
+    note: More experienced staff handle violence better and are attacked less
+
+  - id: R17
+    variable: role
+    level: staff
+    actor: either
+    shape: categorical
+    levels: {reception: 1.0, technical: 0.75, nursing: 0.5, resident: 0.25, specialist: 0.0}
+    strength: medium
+    note: The lower the rank, the more violence
+
+  - id: R18
+    variable: hours_into_shift
+    level: staff
+    actor: either
+    shape: linear
+    points: [[0, 0.0], [8, 1.0]]
+    strength: medium
+    note: Later in the shift, the staff member is tired, more violence
+
+  - id: R19
+    variable: male
+    level: staff
+    actor: either
+    shape: binary
+    points: [[0, 0.0], [1, 1.0]]
+    strength: weak
+    note: Male staff are involved in more incidents
+
+  # ---- calendar / external -------------------------------------------------
+  - id: R20
+    variable: day_of_week
+    level: calendar
+    actor: either
+    shape: categorical
+    levels: {sun: 1.0, mon: 0.7, tue: 0.5, wed: 0.35, thu: 0.25, fri: 0.6, sat: 0.6}
+    strength: medium
+    note: Sunday is the peak (after the weekend), then it falls during the week; weekends are higher
+
+  - id: R21
+    variable: holiday_or_vacation
+    level: calendar
+    actor: either
+    shape: binary
+    points: [[0, 0.0], [1, 1.0]]
+    strength: medium
+    note: Holidays, festivals and school vacations raise risk
+
+  - id: R22
+    variable: security_threat
+    level: external
+    actor: either
+    shape: linear
+    points: [[0, 1.0], [1, 0.0]]
+    strength: medium
+    note: A hard security situation lowers violence (solidarity); 0 = calm, 1 = severe
+
+  - id: R23
+    variable: temperature_c
+    level: external
+    actor: either
+    shape: U
+    points: [[0, 1.0], [10, 0.0], [30, 0.0], [42, 1.0]]
+    strength: weak
+    note: Very cold or very hot weather raises violence
+
+open_questions:
+  - id: Q1
+    rule: R15
+    question: "Escort gender: the English says a strong relationship, the Hebrew note says weak. Which one?"
+  - id: Q2
+    rule: R10
+    question: "Pain (VAS): labelled inverse-U, but the description (no pain and severe pain both raise violence) is a U. We used U. Correct?"
+  - id: Q3
+    rule: R3
+    question: "Guards: few guards gives low risk and a medium number gives the highest. Is that the intended direction?"
+  - id: Q4
+    rule: R17
+    question: "Role and the other staff rules: whose role, the staff member involved in the incident or the shift's mix?"
+  - id: Q5
+    rule: outcome
+    question: "Location: which places in a ward should the data use?"
+  - id: Q6
+    rule: R7
+    question: "Patients under 16: ignore only their age, or are their escorts the main actors?"
