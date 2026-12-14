@@ -63,6 +63,18 @@ tests/                      pytest suite
 
 All simulator parameters are placeholders until replaced by expert input or real data.
 
+## Development notes
+
+- On Windows, set `PYTHONUTF8=1` before running scripts that read the Hebrew
+  config files (`check_real_data.py`), or they fail with a UnicodeDecodeError.
+- The two phase-3 tests need `pip install -e ".[seq]"`.
+- `docs/results/run_history.md` holds one short line per experiment run, newest last.
+  `scripts/run_timeline.py` adds its own line. After any other experiment script
+  (`run_baselines.py`, `run_worlds.py`, `check_real_data.py`, `make_report.py`, ...),
+  add one line in the same format and never edit earlier lines:
+
+  `- YYYY-MM-DD HH:MM | <script> | <world/data, seeds, models> | <headline result>`
+
 ## Authors
 
 Netanel Asraf, Yeeli Meliar, Dvir Dayan
