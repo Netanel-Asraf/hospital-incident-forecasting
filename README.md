@@ -15,7 +15,7 @@ the real data arrives.
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"          # core
 pip install -e ".[dev,seq]"      # + MiniRocket and LSTM
-pytest                           # ~50 tests, incl. leakage tests
+pytest                           # ~75 tests, incl. leakage tests
 
 python scripts/smoke.py                     # simulate -> aggregate -> profile
 python scripts/run_baselines.py             # baseline ladder, one world
@@ -26,6 +26,8 @@ python scripts/run_timeline.py              # risk timeline with hits/misses -> 
                                             # + weights.md, events.csv, one line in run_history.md
 python scripts/render_register.py           # docs/assumptions.md for expert interviews
 python scripts/render_rules.py              # docs/rules.md: violence rules + open questions
+python scripts/make_sample_weeks.py         # generator v2: normal + holiday week -> docs/generator_v2/
+python scripts/run_v2.py --seeds 3          # generator v2: 3 years, models, rule recovery -> docs/results/v2_results.md
 
 # real-data path, rehearsed on a fake export
 python scripts/make_fake_real_data.py
@@ -37,10 +39,11 @@ python scripts/check_real_data.py configs/fake_real_data.yaml --out outputs/fake
 ```
 configs/assumptions.yaml    assumptions register + named simulated worlds
 configs/rules.yaml          violence rules for the record-level generator (v2)
+configs/generator.yaml      settings of the record-level generator (v2)
 configs/real_data.yaml      template: map the hospital's export to the schema
 configs/fake_real_data.yaml same, for the fake rehearsal export
 src/hif/schema.py           data contract + validation
-src/hif/sim/                simulator, register loader, calibration to real data
+src/hif/sim/                simulators (v1 ward-level, v2 record-level records.py), register loader, calibration
 src/hif/data/               aggregation, real-data loader
 src/hif/features.py         supervised table (row t = prediction at start of bin t)
 src/hif/models/             baselines (constant ... GBM), sequence models (MiniRocket, LSTM)
@@ -60,6 +63,7 @@ tests/                      pytest suite
 | 3. Model ladder | done | MiniRocket, LSTM in the same harness |
 | Real-data path | ready, waiting for data | loader, decision point, comparison, calibration, sim-to-real |
 | 4. Report | pipeline done | `scripts/make_report.py`; findings in `docs/findings.md` |
+| 5. Generator v2 (rules of 14.12.2026) | first version | record-level data, sample weeks, 3-year results; see `docs/generator_v2.md` |
 
 All simulator parameters are placeholders until replaced by expert input or real data.
 

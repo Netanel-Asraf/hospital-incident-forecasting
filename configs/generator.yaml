@@ -1,0 +1,172 @@
+# Record-level generator (v2): how the INPUTS are drawn.
+#
+# configs/rules.yaml says how each variable changes the risk of violence.
+# This file says how the hospital itself is simulated: patients arriving and
+# leaving, escorts, staff shifts, guards, calendar, security situation and
+# weather. Every number here is a placeholder until the experts or the real
+# data say otherwise. See docs/generator_v2.md for the full process.
+
+seed: 0
+start: "2023-01-01"            # first simulated day (records start after warm-up)
+warmup_days: 45                # simulated before `start` so wards are full and
+                               # the 30-day satisfaction average exists
+
+# Target incidents per day per ward. The generator solves the baseline
+# log-odds of each ward so the EXPECTED number of incidents over the run
+# matches this (all rule effects are relative to that baseline).
+target_incidents_per_day: {ER: 1.0, Internal: 0.25, Psych: 0.4}
+
+wards:
+  ER:
+    capacity: 45                       # crowding = patients present / capacity
+    arrivals_per_day: 150
+    treatment_hours: {dist: lognormal, mean: 4.0, sd: 3.0}   # after seeing a doctor
+    wait_base_min: 60                  # wait at crowding 1 with reference staffing
+    wait_min_floor: 5
+    escort_prob: 0.70
+    escort_daytime_only: false         # ER escorts stay the whole visit
+    under16_share: 0.12                # children: age rule ignored, escort always present
+    staff_per_shift:                   # mean head count per shift (07-15, 15-23, 23-07)
+      reception:  [2, 2, 1]
+      technical:  [2, 2, 1]
+      nursing:    [8, 7, 5]
+      resident:   [4, 3, 2]
+      specialist: [2, 2, 1]
+    guards_per_shift: [2, 2, 1]        # mean; drawn per shift, clipped to 0..5
+  Internal:
+    capacity: 50
+    arrivals_per_day: 12
+    treatment_hours: {dist: lognormal, mean: 108.0, sd: 72.0}
+    wait_base_min: 45
+    wait_min_floor: 5
+    escort_prob: 0.55
+    escort_daytime_only: true          # visitors 08-22
+    under16_share: 0.0
+    staff_per_shift:
+      reception:  [1, 1, 0]
+      technical:  [1, 1, 0]
+      nursing:    [6, 5, 3]
+      resident:   [3, 1, 1]
+      specialist: [2, 1, 0]
+    guards_per_shift: [0.3, 0.3, 0.2]
+  Psych:
+    capacity: 40
+    arrivals_per_day: 2
+    treatment_hours: {dist: lognormal, mean: 430.0, sd: 260.0}
+    wait_base_min: 90
+    wait_min_floor: 10
+    escort_prob: 0.35
+    escort_daytime_only: true
+    under16_share: 0.0
+    staff_per_shift:
+      reception:  [1, 1, 0]
+      technical:  [0, 0, 0]
+      nursing:    [6, 5, 3]
+      resident:   [2, 1, 1]
+      specialist: [1, 1, 0]
+    guards_per_shift: [2, 1.5, 1]
+
+arrivals:
+  # Daily sine of the arrival rate (Eran: crowding, and so wait time, follow a
+  # sine over the day). rate(h) = 1 + amplitude * sin(2*pi*(h - phase_h)/24),
+  # so the peak is at phase_h + 6.
+  sine_amplitude: {ER: 0.6, Internal: 0.8, Psych: 0.5}
+  sine_phase_h: 9                      # peak around 15:00, trough around 03:00
+  # Arrivals are flat over the week: the doc gives the day-of-week pattern
+  # of violence (rule R20), not of arrivals, and fewer weekend arrivals would
+  # cancel the weekend rise the doc asks for.
+  day_of_week: {sun: 1.0, mon: 1.0, tue: 1.0, wed: 1.0, thu: 1.0, fri: 1.0, sat: 1.0}
+  holiday_factor: 1.0                  # no change in arrivals on holidays (not in the doc)
+
+patients:
+  age_adult: {mean: 52, sd: 21, min: 16, max: 95}
+  age_child: {min: 0, max: 15}
+  male_prob: 0.5
+  escort_age: {mean: 45, sd: 15, min: 16, max: 85}
+  escort_age_child_patient: {mean: 38, sd: 8, min: 20, max: 65}   # parents
+  escort_male_prob: 0.45
+  psych_hospitalizations_mean: {ER: 0.15, Internal: 0.08, Psych: 1.8}   # Poisson, capped at 6
+  past_violence_prob: {ER: 0.04, Internal: 0.02, Psych: 0.15}
+  past_violence_per_psych: 0.05        # extra probability per past psych hospitalization
+  diagnosis_severity_probs: {ER: [0.25, 0.30, 0.25, 0.15, 0.05],
+                             Internal: [0.05, 0.20, 0.35, 0.25, 0.15],
+                             Psych: [0.10, 0.25, 0.35, 0.20, 0.10]}
+  vas_pain_probs:                      # P(0..10)
+    ER:       [0.08, 0.05, 0.07, 0.09, 0.10, 0.11, 0.11, 0.11, 0.11, 0.09, 0.08]
+    Internal: [0.15, 0.09, 0.11, 0.12, 0.12, 0.11, 0.09, 0.08, 0.06, 0.04, 0.03]
+    Psych:    [0.45, 0.10, 0.10, 0.09, 0.08, 0.06, 0.04, 0.03, 0.02, 0.02, 0.01]
+  consultations_mean: {ER: 1.2, Internal: 2.5, Psych: 1.0}   # Poisson per stay, capped at 6
+  # Consultations happen at random times during the stay. The rule R6 uses
+  # the number received SO FAR (what is known at that hour).
+  satisfaction:                        # survey 1-5 near discharge
+    base: 3.8
+    per_wait_hour: -0.25               # long waits lower satisfaction
+    per_violence_in_stay: -0.8
+    sd: 0.9
+    response_prob: 0.4
+  satisfaction_window_days: 30         # R5 uses the ward average of the last 30 days
+
+staff:
+  pool_per_role_factor: 4.0            # roster size = factor * day-shift head count
+  seniority_years: {reception: [6, 5], technical: [9, 7], nursing: [10, 8],
+                    resident: [3, 1.5], specialist: [15, 8]}   # [mean, sd], 0..40
+  male_prob: {reception: 0.25, technical: 0.55, nursing: 0.2, resident: 0.5, specialist: 0.55}
+  head_count_sd: 0.15                  # day-to-day noise around the mean head count
+  # Whom a patient (or escort) deals with in an hour, by stage of the visit.
+  contact_weights:
+    waiting:   {reception: 3.0, technical: 0.5, nursing: 2.0, resident: 0.5, specialist: 0.2}
+    in_care:   {reception: 0.3, technical: 1.0, nursing: 4.0, resident: 2.0, specialist: 1.0}
+
+escort_presence:
+  daytime_hours: [8, 22]               # for wards with escort_daytime_only
+
+decision:
+  # Risk is computed for every patient-hour in two channels:
+  #   patient channel = shared + patient-actor rules
+  #   escort channel  = shared + escort-actor rules + escort_offset (only when an escort is present)
+  # shared = ward baseline + department + calendar + external + patient rules
+  #          with actor "either" + rules of the staff member met that hour.
+  # Violence in that hour if either channel fires.
+  escort_offset: -1.0
+  # R10 (pain) is split by actor, as the doc describes it: the low-pain side
+  # of the U drives the PATIENT channel (no pain, little patience), the
+  # high-pain side drives the ESCORT channel (patient in severe pain).
+  split_pain_by_actor: true
+  pain_split_at: 5
+  # Severity: cumulative-logit shift toward more severe incidents when the
+  # hour's log-odds is above the ward's typical level.
+  severity_shift_per_logodds: 0.3
+  location_by_stage:
+    waiting:  {waiting_room: 0.60, triage: 0.30, corridor: 0.08, treatment_room: 0.0, nurses_station: 0.02}
+    in_care:  {waiting_room: 0.05, triage: 0.0, corridor: 0.25, treatment_room: 0.50, nurses_station: 0.20}
+
+calendar:
+  # School / national vacation periods (rule R21 holiday_or_vacation).
+  # Hebrew-calendar periods use pyluach: Sukkot week, Hanukkah, Pesach week.
+  summer_vacation: ["07-01", "08-31"]
+  hebrew_vacations:
+    - {name: Sukkot week, month: 7, day: 15, days: 8}
+    - {name: Hanukkah, month: 9, day: 25, days: 8}
+    - {name: Pesach week, month: 1, day: 14, days: 8}
+  holiday_groups: [jewish, israeli, muslim]
+  holiday_start_hour: 18               # a holiday starts at sunset the evening before
+
+security:
+  # Daily level 0..1 (0 = calm). Calm most of the time; episodes start at
+  # random, last weeks, and fade.
+  episode_rate_per_year: 1.5
+  episode_days: {mean: 30, sd: 20, min: 5}
+  episode_level: {min: 0.5, max: 1.0}
+  background_sd: 0.05
+
+weather:
+  # Beer Sheva-like hourly temperature: seasonal sine + daily sine + noise,
+  # plus occasional heat waves / cold spells.
+  annual_mean_c: 20.0
+  annual_amplitude_c: 7.5              # coldest mid-January, hottest mid-July
+  daily_amplitude_c: 6.0               # coldest ~03:00, hottest ~15:00
+  noise_sd_c: 2.0
+  noise_persistence_day: 0.8
+  extreme_events_per_year: 6
+  extreme_days: [2, 5]
+  extreme_delta_c: 7.0
