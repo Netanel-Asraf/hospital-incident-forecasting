@@ -1,6 +1,6 @@
 # Generator v2: record-level data from Eran's rules
 
-Code: `src/hif/sim/records.py`. Settings: `configs/generator.yaml` (amounts, distributions, ward sizes) and `configs/rules.yaml` (the 23 violence rules R1 to R23, their shape and strength, and the open questions Q1 to Q6). Every number is a placeholder until the hospital or the advisor gives a real one.
+Code: `src/hif/sim/records.py`. Settings: `configs/generator.yaml` (amounts, distributions, ward sizes) and `configs/rules.yaml` (the 23 violence rules R1 to R23, their shape and strength, and the open questions Q1 to Q7). Every number is a placeholder until the hospital or the advisor gives a real one.
 
 Sample of the output (one normal week, one holiday week, with plots and a worked example): **[generator_v2/sample_weeks.md](generator_v2/sample_weeks.md)**. Results of the models on three simulated years: **[results/v2_results.md](results/v2_results.md)**.
 
@@ -25,7 +25,7 @@ The simulator also keeps what no hospital would have: the probability of an inci
 
 1. **Calendar and outside world, hour by hour.** Day of week; real Israeli holidays from the Hebrew calendar (a holiday starts at 18:00 the evening before); school vacations (summer, Sukkot week, Hanukkah, Pesach week); a security situation that is calm most of the time with about 1.5 tense episodes a year of 30 days on average; temperature with a yearly and a daily cycle and occasional heat waves and cold spells.
 2. **Staff.** Each ward has a roster (role, seniority, gender). For every 8-hour shift the head count per role and the number of guards are drawn, and that many people from the roster work it.
-3. **Patients.** Arrivals per hour follow a daily sine with a peak in the afternoon (crowding and wait time follow it, as the document asks). Each patient gets the attributes in the admission table. The wait until a doctor is longer when the ward is crowded and has few doctors on duty.
+3. **Patients.** Arrivals per hour follow a daily curve fitted so that ER crowding matches the hourly chart in the document (lowest around 05:00, highest around 15:00); the wait follows crowding. Each patient gets the attributes in the admission table. The wait until a doctor is longer when the ward is crowded and has fewer doctors than usual for that shift.
 4. **Patient-hours.** For every hour a patient spends in the ward, the generator knows the ward's situation that hour, the patient's and escort's attributes, the hours since admission, the consultations so far, and which staff member the patient dealt with that hour (drawn by role: mostly reception and nurses while waiting, mostly nurses and doctors once in care).
 5. **The decision function.** Every rule adds `strength x effect(value)` to the log-odds of violence in that hour. Strength is weak 0.2, medium 0.5, strong 1.0; the effect is a curve between 0 and 1 in the shape the document gives (rising, falling, U or inverse-U). Rules about the escort count only while an escort is there. There are two channels, the patient and the escort:
 
@@ -43,7 +43,7 @@ The ward baselines are solved so that each ward has the expected number of incid
 
 ## Choices made where the document is unclear
 
-Each one is a setting that is easy to change once Eran answers (`configs/rules.yaml`, questions Q1 to Q6).
+Each one is a setting that is easy to change once Eran answers (`configs/rules.yaml`, questions Q1 to Q7).
 
 | | document says | what the generator does |
 |---|---|---|
@@ -53,6 +53,7 @@ Each one is a setting that is easy to change once Eran answers (`configs/rules.y
 | Q4 | staff rules (role, seniority, gender, ratio) | role, seniority and gender are those of the staff member the patient dealt with that hour; ratio is the ward's |
 | Q5 | location of incidents | placeholder places by stage of the visit |
 | Q6 | patients under 16 | their own age is ignored and they always have an escort |
+| Q7 | crowding by hour of day: a chart without units | the chart's shape is used in all wards; it shows in the ER, while wards with stays of days hardly change over the day |
 
 Two more choices the document does not settle: the day-of-week rule (Sunday highest, falling through the week, weekend higher) is applied to violence and not to arrivals, and holidays do not change the number of arrivals.
 
@@ -60,5 +61,6 @@ Two more choices the document does not settle: the day-of-week rule (Sunday high
 
 ```bash
 python scripts/make_sample_weeks.py     # normal + holiday week -> outputs/v2/sample_weeks/, docs/generator_v2/
+python scripts/export_sample_xlsx.py    # both weeks in one Excel workbook -> outputs/v2/sample_weeks.xlsx
 python scripts/run_v2.py --seeds 3      # 3 years x 3 hospitals, models, rule recovery -> docs/results/v2_results.md
 ```

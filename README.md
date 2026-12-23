@@ -27,6 +27,7 @@ python scripts/run_timeline.py              # risk timeline with hits/misses -> 
 python scripts/render_register.py           # docs/assumptions.md for expert interviews
 python scripts/render_rules.py              # docs/rules.md: violence rules + open questions
 python scripts/make_sample_weeks.py         # generator v2: normal + holiday week -> docs/generator_v2/
+python scripts/export_sample_xlsx.py        # both weeks in one Excel workbook (needs openpyxl)
 python scripts/run_v2.py --seeds 3          # generator v2: 3 years, models, rule recovery -> docs/results/v2_results.md
 
 # real-data path, rehearsed on a fake export

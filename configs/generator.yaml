@@ -21,7 +21,7 @@ wards:
     capacity: 45                       # crowding = patients present / capacity
     arrivals_per_day: 150
     treatment_hours: {dist: lognormal, mean: 4.0, sd: 3.0}   # after seeing a doctor
-    wait_base_min: 60                  # wait at crowding 1 with reference staffing
+    wait_base_min: 60                  # wait at crowding 1 with the shift's usual number of doctors
     wait_min_floor: 5
     escort_prob: 0.70
     escort_daytime_only: false         # ER escorts stay the whole visit
@@ -67,11 +67,13 @@ wards:
     guards_per_shift: [2, 1.5, 1]
 
 arrivals:
-  # Daily sine of the arrival rate (Eran: crowding, and so wait time, follow a
-  # sine over the day). rate(h) = 1 + amplitude * sin(2*pi*(h - phase_h)/24),
-  # so the peak is at phase_h + 6.
-  sine_amplitude: {ER: 0.6, Internal: 0.8, Psych: 0.5}
-  sine_phase_h: 9                      # peak around 15:00, trough around 03:00
+  # Relative arrival rate per hour of day (0..23, mean 1), the same in all wards.
+  # Fitted so that ER CROWDING (arrivals carried forward by the length of the
+  # visit) follows the "avg by hour of the day" chart in the 14.12 document:
+  # lowest around 05:00, highest around 15:00. Only the chart's shape is used,
+  # its units are not stated (open question Q7).
+  hourly_profile: [0.58, 0.54, 0.55, 0.59, 0.63, 0.67, 0.73, 0.86, 1.05, 1.26, 1.41, 1.48,
+                   1.48, 1.43, 1.37, 1.30, 1.25, 1.23, 1.19, 1.11, 1.00, 0.87, 0.75, 0.66]
   # Arrivals are flat over the week: the doc gives the day-of-week pattern
   # of violence (rule R20), not of arrivals, and fewer weekend arrivals would
   # cancel the weekend rise the doc asks for.

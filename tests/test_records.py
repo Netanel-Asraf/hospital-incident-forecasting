@@ -94,10 +94,32 @@ def test_rule_directions_show_in_the_risk(rd):
     assert _mean_p(ph, ph.staff_hours_into_shift > 6) > _mean_p(ph, ph.staff_hours_into_shift < 2)
 
 
-def test_crowding_follows_daily_sine_in_er(rd):
+# "avg by hour of the day" chart in the 14.12 document
+CHART = np.array([42.06, 37.40, 34.11, 32.01, 31.28, 31.20, 31.79, 32.92, 34.99, 40.36, 46.82, 53.02,
+                  58.15, 61.72, 63.12, 64.40, 62.90, 61.81, 61.20, 59.45, 57.73, 54.68, 50.13, 46.01])
+
+
+def test_er_crowding_and_wait_follow_the_chart(rd):
     wh = rd.tables["ward_hour"]
-    er = wh[wh.ward == "ER"].groupby(wh.time.dt.hour).crowding.mean()
-    assert er.idxmax() in range(14, 22) and er.idxmin() in range(2, 10)
+    er = wh[wh.ward == "ER"].groupby(wh.time.dt.hour)[["crowding", "wait_time_min"]].mean()
+    crowd = er.crowding.to_numpy() / er.crowding.mean()
+    assert np.abs(crowd - CHART / CHART.mean()).max() < 0.12
+    assert np.corrcoef(er.crowding, er.wait_time_min)[0, 1] > 0.95
+
+
+def test_same_hospital_without_holidays():
+    """Same seed and baselines, holidays off: same patients, and only the holiday rule moves the risk."""
+    cfg = load_config()
+    a = generate("2025-04-06", "2025-04-27", cfg=cfg)
+    cfg["calendar"] = {**cfg["calendar"], "holiday_groups": [], "hebrew_vacations": []}
+    b = generate("2025-04-06", "2025-04-27", cfg=cfg, intercepts=a.intercepts)
+    pd.testing.assert_frame_equal(a.tables["patient_admission"], b.tables["patient_admission"])
+    m = a.truth.merge(b.truth, on=["ward", "time"], suffixes=("", "_off")).merge(
+        a.tables["external_hour"], on="time")
+    ratio = m.groupby("holiday_or_vacation")[["expected_incidents", "expected_incidents_off"]].sum()
+    ratio = ratio.expected_incidents / ratio.expected_incidents_off
+    assert ratio[1] == pytest.approx(np.exp(0.5), rel=0.03)
+    assert ratio[0] == pytest.approx(1.0, rel=0.03)
 
 
 def test_holidays_are_real_israeli_dates():

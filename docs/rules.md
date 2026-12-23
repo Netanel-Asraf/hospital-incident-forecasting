@@ -38,3 +38,4 @@ Shapes and directions come from the meeting with Eran Treister on 2026-12-14. Al
 - **Q4** (R17): Role and the other staff rules: whose role, the staff member involved in the incident or the shift's mix?
 - **Q5** (outcome): Location: which places in a ward should the data use?
 - **Q6** (R7): Patients under 16: ignore only their age, or are their escorts the main actors?
+- **Q7** (R1): Crowding chart: what are its units (31 to 64), and does it describe the ER only? Wards with stays of days hardly change over the day.
