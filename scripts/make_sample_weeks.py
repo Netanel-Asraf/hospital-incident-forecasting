@@ -6,8 +6,14 @@ Both weeks come from the same simulated hospital (the multi-year run with the
 seed in configs/generator.yaml), so they differ only by what the calendar and
 the draws bring. Writes the record tables of each week as CSV, figures to
 docs/generator_v2/ and the summary tables to docs/generator_v2/sample_weeks.md.
+
+A third run repeats the holiday week with the holidays switched off: same
+patients, staff, weather and random draws, so the difference is the holiday
+rule alone. One week has few incidents, so the script also shows how much the
+count moves when only the violence draws are repeated.
 """
 import argparse
+import copy
 from pathlib import Path
 
 import matplotlib
@@ -34,6 +40,12 @@ docs.mkdir(parents=True, exist_ok=True)
 cfg, rules = load_config(), load_rules()
 rd = generate(a.start, a.end, cfg=cfg, rules=rules)
 T = rd.tables
+cfg_off = copy.deepcopy(cfg)
+cfg_off["calendar"].update(holiday_groups=[], hebrew_vacations=[])
+rd_off = generate(a.start, a.end, cfg=cfg_off, rules=rules, intercepts=rd.intercepts)
+# "avg by hour of the day" chart in the 14.12 document
+CHART = np.array([42.06, 37.40, 34.11, 32.01, 31.28, 31.20, 31.79, 32.92, 34.99, 40.36, 46.82, 53.02,
+                  58.15, 61.72, 63.12, 64.40, 62.90, 61.81, 61.20, 59.45, 57.73, 54.68, 50.13, 46.01])
 contrib = rd.info["incident_contributions"]
 SEV_COLOR = {1: "#f2b134", 2: "#e4572e", 3: "#7b1e1e"}
 WEEKS = {"normal": pd.Timestamp(a.normal), "holiday": pd.Timestamp(a.holiday)}
@@ -132,6 +144,34 @@ fig.tight_layout()
 fig.savefig(docs / "weeks_daily.png", dpi=110)
 plt.close(fig)
 
+# ---- what the holiday itself does, and how noisy one week is ---------------
+def week_total(r, t0):
+    t1 = t0 + pd.Timedelta(days=7)
+    f = lambda d: d[(d.time >= t0) & (d.time < t1)]
+    return float(f(r.truth).expected_incidents.sum()), len(f(r.tables["violence"]))
+
+
+effect = pd.DataFrame(
+    [("normal week", *week_total(rd, WEEKS["normal"])),
+     ("holiday week, holidays switched off", *week_total(rd_off, WEEKS["holiday"])),
+     ("holiday week", *week_total(rd, WEEKS["holiday"]))],
+    columns=["week", "expected_incidents", "incidents"])
+# Hourly probabilities are small, so repeating only the violence draws gives a Poisson count.
+redraw = np.random.default_rng(1).poisson(effect.expected_incidents.to_numpy()[:, None], (3, 100_000))
+effect["redraw_p5"], effect["redraw_p95"] = np.percentile(redraw, [5, 95], axis=1)
+p_more = float((redraw[2] > redraw[0]).mean())
+fig, ax = plt.subplots(figsize=(9, 3.4))
+for k, c in ((0, "#5b8def"), (2, "#e4572e")):
+    n_, f_ = np.unique(redraw[k], return_counts=True)
+    ax.bar(n_ + (0.2 if k else -0.2), f_ / redraw.shape[1], 0.4, color=c,
+           label=f"{effect.week[k]}: expected {effect.expected_incidents[k]:.1f}, this sample {effect.incidents[k]}")
+ax.set_xlabel("incidents in the week, all wards")
+ax.set_ylabel("share of re-draws")
+ax.legend(fontsize=8)
+fig.tight_layout()
+fig.savefig(docs / "weeks_redraw.png", dpi=110)
+plt.close(fig)
+
 # ---- rule curves -----------------------------------------------------------
 rl = rules["rules"]
 n = len(rl)
@@ -169,14 +209,18 @@ for w in rd.wards:
     hw = wh_all[wh_all.ward == w]
     prof = hw.groupby(hw.time.dt.hour).crowding.mean()
     axes[0].plot(prof.index, prof / prof.mean(), label=f"{w} crowding")
-vh = v_all.groupby(v_all.time.dt.hour).size()
-axes[0].plot(vh.index, vh / vh.mean(), "k--", lw=2, label="all incidents")
+axes[0].plot(range(24), CHART / CHART.mean(), "k:", lw=2, label="chart in the 14.12 document")
+eh = rd.truth.groupby(rd.truth.time.dt.hour).expected_incidents.sum()
+axes[0].plot(eh.index, eh / eh.mean(), "--", color="#e4572e", label="expected incidents")
 axes[0].set_xlabel("hour of day")
 axes[0].set_ylabel("relative to daily mean")
 axes[0].legend(fontsize=7)
 order = [6, 0, 1, 2, 3, 4, 5]
 vd = v_all.groupby(v_all.time.dt.dayofweek).size().reindex(order)
-axes[1].bar(range(7), vd / vd.mean(), color="#5b8def")
+ed = rd.truth.groupby(rd.truth.time.dt.dayofweek).expected_incidents.sum().reindex(order)
+axes[1].bar(range(7), ed / ed.mean(), color="#5b8def", label="expected")
+axes[1].plot(range(7), vd / vd.mean(), "kx", label="drawn")
+axes[1].legend(fontsize=7)
 axes[1].set_xticks(range(7), ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"])
 axes[1].set_ylabel("incidents relative to mean day")
 axes[1].set_title(f"{a.start} to {a.end}", fontsize=9)
@@ -200,19 +244,28 @@ md = ["# Sample weeks (generator v2)", "",
       summary.to_markdown(index=False, floatfmt=".2f"), "",
       "Expected incidents are the sum of the simulator's hourly probabilities; observed are the draws.", "",
       "![daily](weeks_daily.png)", "",
+      "## What the holiday itself does", "",
+      effect.to_markdown(index=False, floatfmt=".1f"), "",
+      "The middle row is the holiday week with the same patients, staff, weather and random draws, but no "
+      f"holiday. `redraw` is the 5% to 95% range of the count when only the violence draws are repeated: one week "
+      f"is noisy, and the holiday week has more incidents than the normal week in {p_more:.0%} of the re-draws.", "",
+      "![redraw](weeks_redraw.png)", "",
       "### Normal week", "", "![normal](week_normal.png)", "",
       "### Holiday week (Pesach 2025: holiday on Sunday and Saturday, school vacation all week)", "",
       "![holiday](week_holiday.png)", "",
-      "## Whole run: daily sine and day of week", "", "![profiles](profiles.png)", "",
+      "## Whole run: hour of day and day of week", "", "![profiles](profiles.png)", "",
       "## Rule curves", "", "![rules](rule_curves.png)", "",
       f"## Worked example: the highest-risk incident of the holiday week", "",
       f"{ex['time']} in {ex['ward']}, actor = {ex['actor']}. The log-odds of the actor's channel is the sum "
       f"of the terms below ({ex['log_odds_actor']:.2f}), so P = sigmoid = "
-      f"{1 / (1 + np.exp(-ex['log_odds_actor'])):.4f} for that hour.", "",
+      f"{1 / (1 + np.exp(-ex['log_odds_actor'])):.4f} for a full hour. Both channels over the time the patient was "
+      f"there give P = {ex['p_hour']:.4f}; the uniform draw was {ex['u_draw']:.4f}, below P, so an incident happened.", "",
       ex_tab.to_markdown(index=False, floatfmt=".3f"), "",
       "Every incident has the same breakdown in `incident_breakdown.csv` of its week.", ""]
 (docs / "sample_weeks.md").write_text("\n".join(md), encoding="utf-8")
+effect.to_csv(out / "holiday_effect.csv", index=False)
 summary.to_csv(out / "summary.csv", index=False)
 daily.to_csv(out / "daily.csv", index=False)
 print(summary.round(2).to_string(index=False))
+print(effect.round(2).to_string(index=False), f"\nP(holiday > normal) = {p_more:.2f}")
 print(f"\nwrote {out}/ and {docs}/")

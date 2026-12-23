@@ -52,8 +52,8 @@ records:                 # what the generator writes, per the meeting
   violence:          [time, ward, location, severity, patient_id, staff_id]
 
 generation:              # how the inputs themselves are drawn (placeholders)
-  crowding_daily_cycle: "sine over the day: low at night, peak in the late afternoon / evening"
-  wait_time: "follows crowding, same daily sine"
+  crowding_daily_cycle: "the chart in the document: lowest around 05:00, highest around 15:00"
+  wait_time: "follows crowding, same daily curve"
   patient_age: "16-90, more weight on 20-60"
   escort_age: "16-80; some patients have no escort"
   vas_pain: "integer 0-10"
@@ -295,3 +295,6 @@ open_questions:
   - id: Q6
     rule: R7
     question: "Patients under 16: ignore only their age, or are their escorts the main actors?"
+  - id: Q7
+    rule: R1
+    question: "Crowding chart: what are its units (31 to 64), and does it describe the ER only? Wards with stays of days hardly change over the day."

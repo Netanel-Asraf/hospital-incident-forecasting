@@ -9,12 +9,12 @@ same story with pictures):
 2. Staff: a roster per ward (role, seniority, gender). Every 8 hours
    (07-15, 15-23, 23-07) the shift's head count per role and the number of
    guards are drawn, and that many people from the roster start the shift.
-3. Patients: arrivals follow a daily sine (and a day-of-week pattern). Each
+3. Patients: arrivals follow a daily curve fitted to the crowding chart. Each
    patient gets age, gender, an escort (age, gender) or none, past
    psychiatric hospitalizations, past violence, diagnosis severity, pain
    (VAS), a number of specialist consultations spread over the stay, a wait
-   until a doctor sees them (longer when the ward is crowded and has few
-   doctors) and a treatment time.
+   until a doctor sees them (longer when the ward is crowded and has fewer
+   doctors than usual for that shift) and a treatment time.
 4. For every hour a patient is in the ward ("patient-hour") the generator
    knows: the ward's crowding, wait time, staff-to-patient ratio and guards,
    the ward's satisfaction average over the last 30 days, the patient's and
@@ -270,15 +270,15 @@ def make_staff(rng, cfg: dict, wards: list[str], n_shifts: int, t0: pd.Timestamp
 # ---------------------------------------------------------------------------
 
 def make_patients(rng, cfg: dict, ward: str, ext: pd.DataFrame, doctors_by_hour: np.ndarray,
-                  ref_doctors: float) -> tuple[pd.DataFrame, np.ndarray]:
+                  ref_doctors: np.ndarray) -> tuple[pd.DataFrame, np.ndarray]:
     wc, pc, ac = cfg["wards"][ward], cfg["patients"], cfg["arrivals"]
     H = len(ext)
     h = np.arange(H)
     hod = ext.time.dt.hour.to_numpy()
     dow_f = np.array([ac["day_of_week"][d] for d in ext.day_of_week])
     hol_f = np.where(ext.holiday.to_numpy() == 1, ac["holiday_factor"], 1.0)
-    sine = 1 + ac["sine_amplitude"][ward] * np.sin(2 * np.pi * (hod - ac["sine_phase_h"]) / 24)
-    lam = wc["arrivals_per_day"] / 24 * sine * dow_f * hol_f
+    prof = np.asarray(ac["hourly_profile"], float)
+    lam = wc["arrivals_per_day"] / 24 * (prof / prof.mean())[hod] * dow_f * hol_f
     counts = rng.poisson(lam)
     arr = np.repeat(h, counts) + rng.random(counts.sum())
     n = len(arr)
@@ -307,7 +307,9 @@ def make_patients(rng, cfg: dict, ward: str, ext: pd.DataFrame, doctors_by_hour:
     # first pass: census without the wait, to set the wait itself
     prov = _census(arr, np.minimum(arr + treat_h + wc["wait_base_min"] / 60, H), H)
     crowd_prov = prov / wc["capacity"]
-    doc_factor = np.maximum(doctors_by_hour, 0.5) / max(ref_doctors, 0.5)
+    # doctors on duty relative to the usual number in that shift: a short-staffed
+    # shift means longer waits, while the daily curve of the wait follows crowding
+    doc_factor = np.maximum(doctors_by_hour, 0.5) / np.maximum(ref_doctors, 0.5)
     exp_wait = wc["wait_base_min"] * crowd_prov / doc_factor * rng.lognormal(0, 0.2, H)
     exp_wait = np.clip(exp_wait, wc["wait_min_floor"], 12 * 60)
     ah = np.minimum(arr.astype(int), H - 1)
@@ -330,7 +332,11 @@ def make_patients(rng, cfg: dict, ward: str, ext: pd.DataFrame, doctors_by_hour:
 # ---------------------------------------------------------------------------
 
 def generate(start=None, end=None, cfg: dict | None = None, rules: dict | None = None,
-             seed: int | None = None, keep_patient_hours: bool = False) -> RecordData:
+             seed: int | None = None, keep_patient_hours: bool = False,
+             intercepts: dict[str, float] | None = None) -> RecordData:
+    """Run the generator. `intercepts` fixes the ward baselines instead of solving
+    them, for what-if runs (e.g. the same hospital without holidays) that must
+    share the baselines of the original run."""
     cfg = cfg or load_config()
     rules = rules or load_rules()
     seed = cfg.get("seed", 0) if seed is None else seed
@@ -358,7 +364,8 @@ def generate(start=None, end=None, cfg: dict | None = None, rules: dict | None =
         s = st_idx.loc[w]
         doctors = s.n_doctors.to_numpy()[shift_of_hour]
         ref = cfg["wards"][w]["staff_per_shift"]
-        ref_doc = ref["resident"][0] + ref["specialist"][0]
+        ref_shift = np.array([ref["resident"][q] + ref["specialist"][q] for q in range(3)], float)
+        ref_doc = ref_shift[(shift_of_hour + 2) % 3]      # shift 0 starts at 23:00
         p, exp_wait = make_patients(rng, cfg, w, ext, doctors, ref_doc)
         census = _census(p.arr_h.to_numpy(), np.minimum(p.dis_h.to_numpy(), H), H)
         n_staff = s.n_staff.to_numpy()[shift_of_hour]
@@ -610,9 +617,12 @@ def generate(start=None, end=None, cfg: dict | None = None, rules: dict | None =
         return b0
 
     prior = np.full((W, n_days_total), sc_cfg["base"])
-    b0 = solve(prior)
-    _, _, _, sat_day, _ = run(b0, None)
-    b0 = solve(sat_day)                             # re-solve with the realised satisfaction
+    if intercepts is None:
+        b0 = solve(prior)
+        _, _, _, sat_day, _ = run(b0, None)
+        b0 = solve(sat_day)                         # re-solve with the realised satisfaction
+    else:
+        b0 = np.array([intercepts[w] for w in wards], float)
     occ, pp_all, pe_all, sat_day, satisfaction = run(b0, None)
     p_hr = expected(b0, sat_day)
 
@@ -671,6 +681,8 @@ def generate(start=None, end=None, cfg: dict | None = None, rules: dict | None =
     contrib["p_patient"] = ppv
     contrib["p_escort"] = pev
     contrib["exposure"] = expo[vi]
+    contrib["p_hour"] = p_hr[vi]
+    contrib["u_draw"] = u_draw[vi, 0]              # incident because u_draw < p_hour
 
     event_time = hours[0] + pd.to_timedelta(np.maximum(hr[vi], a[pid[vi]]) * 3600
                                             + u_draw[vi, 3] * expo[vi] * 3600, unit="s")
@@ -686,6 +698,7 @@ def generate(start=None, end=None, cfg: dict | None = None, rules: dict | None =
     contrib.insert(0, "time", violence.time.to_numpy())
     contrib.insert(1, "ward", violence.ward.to_numpy())
     contrib.insert(2, "actor", violence.actor.to_numpy())
+    contrib.insert(3, "patient_id", violence.patient_id.to_numpy())
 
     # ---- tables ------------------------------------------------------------
     to_time = lambda x: hours[0] + pd.to_timedelta(np.asarray(x) * 3600, unit="s")
@@ -750,7 +763,7 @@ def generate(start=None, end=None, cfg: dict | None = None, rules: dict | None =
             "channel": dict(zip(names, channel))}
     return RecordData(tables=tables, truth=crop(truth.drop(columns="hour_i")), wards=wards,
                       start=start, end=end, holidays={x for x in hol if start.date() <= x < end.date()},
-                      intercepts=dict(zip(wards, b0.round(4))), patient_hours=ph,
+                      intercepts=dict(zip(wards, b0.tolist())), patient_hours=ph,
                       rule_means=rule_mean, info=info)
 
 
